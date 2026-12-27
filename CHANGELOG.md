@@ -16,6 +16,11 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 - Installierte Fassung: Der Dienst speichert in `%ProgramFiles%\OneClickRGB\daten`, das Fenster weiter unter `%APPDATA%`.
   Eine Portable-Fassung daneben lässt der Installer in Ruhe.
 
+### Behoben
+
+- Antwortete der Dienst nicht rechtzeitig, schickte das Fenster denselben Auftrag in seltenen Fällen ein zweites Mal.
+- Nach dem Entfernen konnte ein leerer Ordner unter „Programme“ zurückbleiben.
+
 ### Sicherheit
 
 - `PawnIOLib.dll` und `SmbusI801.bin` werden nur noch aus dem Programmordner geladen.

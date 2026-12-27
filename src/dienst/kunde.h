@@ -31,4 +31,5 @@ private:
     std::mutex   m_;
     HANDLE       h_ = INVALID_HANDLE_VALUE;
     HANDLE       fertig_, abbruch_;
+    bool         zeitUm_ = false;   // die letzte Frage ist an der Frist gescheitert
 };

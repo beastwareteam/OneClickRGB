@@ -39,6 +39,7 @@ bool DienstKunde::Warte(OVERLAPPED& o, ULONGLONG bis, DWORD& n, DWORD& fehler) {
     const ULONGLONG jetzt = GetTickCount64();
     HANDLE w[2] = {o.hEvent, abbruch_};
     const DWORD r = WaitForMultipleObjects(2, w, FALSE, jetzt < bis ? (DWORD)(bis - jetzt) : 0);
+    if (r == WAIT_TIMEOUT) zeitUm_ = true;
     if (r != WAIT_OBJECT_0) CancelIoEx(h_, &o);
     const BOOL ok = GetOverlappedResult(h_, &o, &n, TRUE);
     fehler = ok ? 0 : GetLastError();
@@ -80,15 +81,16 @@ json DienstKunde::Frage(json a, DWORD fristMs) {
     for (bool alt = h_ != INVALID_HANDLE_VALUE;; alt = false) {
         if (WaitForSingleObject(abbruch_, 0) == WAIT_OBJECT_0) break;
         if (h_ == INVALID_HANDLE_VALUE && !Verbinde()) break;
-        const ULONGLONG start = GetTickCount64();
+        zeitUm_ = false;
         if (Tausche(raus, rein, fristMs)) {
             json r = json::parse(rein, nullptr, false);
             if (r.is_object() && r.contains("ok") && r["ok"].is_boolean()) return r;
             break;
         }
         Trenne();
-        // Wer die Frist ausgeschoepft hat, fragt nicht noch einmal dasselbe.
-        if (!alt || GetTickCount64() - start >= fristMs) break;
+        // Wer die Frist ausgeschoepft hat, fragt nicht noch einmal dasselbe. Die Uhr taugt
+        // dafuer nicht: das Warten endet manchmal ein paar Millisekunden zu frueh.
+        if (!alt || zeitUm_) break;
     }
     Trenne();
     return { {"ok", false}, {"fehler", "nicht_erreichbar"}, {"text", "der Dienst antwortet nicht"} };
