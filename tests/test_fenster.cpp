@@ -1,0 +1,173 @@
+// Was das Fenster ohne Fenster koennen muss: Nachrichten uebersetzen, seine Datei
+// fuehren, den Dienst fragen, die Aufgabe beschreiben. Kein Geraet, keine Einstellung
+// des Benutzers, keine Aufgabe wird beruehrt. Bauen und fahren: tests\pruefe_fenster.cmd
+#define _CRT_SECURE_NO_WARNINGS
+#define NOMINMAX
+#include <windows.h>
+#include "fenster/einstellungen.h"
+#include "fenster/spiegel.h"
+#include "dienst/aufgabe.h"
+#include "dienst/kunde.h"
+#include "dienst/pipe.h"
+
+#include <atomic>
+#include <cstdio>
+#include <thread>
+
+static int g_n = 0, g_rot = 0;
+#define CHECK(b) do { g_n++; if (!(b)) { g_rot++; printf("  FEHLER Zeile %d: %s\n", __LINE__, #b); } } while (0)
+
+static void Spiegel() {
+    Lichtstand st; st.red = 1; st.green = 2; st.blue = 255; st.brightness = 3; st.speed = 1; st.enableMouse = false;
+    st.kbMode = KB_MODE_RAINBOW;
+    json a = spiegel::Setzen(st, true);
+    CHECK(a["farbe"] == "#0102FF"); CHECK(a["helligkeit"] == 3); CHECK(a["tempo"] == 1); CHECK(a["einschalten"] == true);
+    CHECK(a["tastatur"] == "rainbow"); CHECK(a["an"]["maus"] == false); CHECK(a["an"]["ram"] == true);
+    CHECK(spiegel::Setzen(st, false)["einschalten"] == false);
+    st.kbMode = 0xEE; CHECK(!spiegel::Setzen(st, true).contains("tastatur"));
+
+    // Hin und zurueck ergibt dasselbe.
+    st.kbMode = KB_MODE_RAINBOW;
+    a["aus"] = true;
+    Lichtstand r; bool aus = false;
+    CHECK(spiegel::Uebernimm(a, r, aus)); CHECK(aus);
+    CHECK(r.red == 1 && r.green == 2 && r.blue == 255 && r.brightness == 3 && r.speed == 1);
+    CHECK(r.kbMode == KB_MODE_RAINBOW); CHECK(r.edgeMode == st.edgeMode); CHECK(!r.enableMouse); CHECK(r.enableAura);
+
+    // Eine kaputte Antwort aendert nichts, auch nicht halb.
+    for (const char* feld : {"farbe", "helligkeit", "tempo", "tastatur", "kante", "an", "aus"}) {
+        json k = a; k["farbe"] = "#999999"; k["aus"] = false; k.erase(feld);
+        Lichtstand v = r; bool w = true;
+        CHECK(!spiegel::Uebernimm(k, v, w)); CHECK(v.red == 1 && v.blue == 255 && w);
+    }
+    json k = a; k["farbe"] = "rot"; CHECK(!spiegel::Uebernimm(k, r, aus));
+    CHECK(!spiegel::Uebernimm(json::object(), r, aus));
+}
+
+static json Kanaele() {
+    json l = json::array();
+    for (int i = 0; i < 8; i++)
+        l.push_back({ {"nummer", i}, {"an", i != 2}, {"vorhanden", i < 3}, {"farbe", nullptr}, {"name", "K" + std::to_string(i)},
+                      {"leds", 10 + i}, {"korrektur", { {"r", 100}, {"g", 90}, {"b", 80} }} });
+    l[1]["farbe"] = "#010203";
+    return { {"board", { {"erkannt", true}, {"firmware", "AULA3"}, {"kanaele", 3} }}, {"kanaele", l}, {"tasten_modus", nullptr} };
+}
+
+static void KanaeleUndTasten() {
+    RGBConfig c; AsusHardwareConfig b;
+    CHECK(spiegel::Uebernimm(Kanaele(), c, b));
+    CHECK(b.valid); CHECK(b.numChannels == 3); CHECK(!strcmp(b.firmware, "AULA3")); CHECK(b.channels[2].ledCount == 12); CHECK(!b.channels[3].present);
+    CHECK(!c.aura[2].enabled); CHECK(c.aura[1].override_active && c.aura[1].override_b == 3); CHECK(!c.aura[0].override_active);
+    CHECK(c.aura[0].blue_adjust == 80); CHECK(c.kbCustomMode == 0xFF);
+    json k = Kanaele(); k["tasten_modus"] = 19; CHECK(spiegel::Uebernimm(k, c, b)); CHECK(c.kbCustomMode == 19);
+
+    // Ein langer Name laeuft nicht ueber; eine fremde Nummer trifft keinen Speicher.
+    k = Kanaele(); k["kanaele"][0]["name"] = std::string(500, 'x'); k["kanaele"][7]["nummer"] = 99; k["board"]["kanaele"] = 50;
+    CHECK(spiegel::Uebernimm(k, c, b)); CHECK(strlen(b.channels[0].name) < sizeof(b.channels[0].name)); CHECK(b.numChannels <= AURA_CONFIG_CHANNELS);
+    k = Kanaele(); k["kanaele"][5].erase("korrektur"); k["kanaele"][0]["an"] = false;
+    CHECK(!spiegel::Uebernimm(k, c, b)); CHECK(c.aura[0].enabled);
+
+    json a = spiegel::Kanal(1, c.aura[1], false);
+    CHECK(a["nummer"] == 1); CHECK(a["farbe"] == "#010203"); CHECK(a["zeigen"] == false); CHECK(a["korrektur"]["g"] == 90);
+    CHECK(spiegel::Kanal(0, c.aura[0], true)["farbe"].is_null());
+
+    json t = { {"tasten", { { {"spalte", 0}, {"reihe", 1}, {"name", "Esc"}, {"farbe", "#0A0B0C"} },
+                            { {"spalte", 1}, {"reihe", 1}, {"name", "F1"}, {"farbe", nullptr} },
+                            { {"spalte", 900}, {"reihe", 1}, {"name", "?"}, {"farbe", nullptr} } }} };
+    auto l = spiegel::Tasten(t);
+    CHECK(l.size() == 2); CHECK(l[0].colorKnown && l[0].g == 0x0B); CHECK(!l[1].colorKnown);
+    CHECK(l[0].colorOffset == kblayout::KeyColorOffset(0, 1));
+    a = spiegel::TastenSetzen(l);
+    // Eine Taste ohne bekannte Farbe wird nicht als Schwarz verschickt.
+    CHECK(a["farben"].size() == 1); CHECK(a["farben"]["0,1"] == "#0A0B0C");
+    CHECK(spiegel::Tasten(json::object()).empty());
+    t["tasten"][1].erase("name"); CHECK(spiegel::Tasten(t).empty());
+}
+
+static void Datei() {
+    const std::wstring p = L"fenster.test.json";
+    DeleteFileW(p.c_str());
+    RGBConfig a, b;
+    CHECK(!fensterdatei::Lade(b, p));
+    a.windowX = 123; a.themeId = 2; a.minimizeToTray = !b.minimizeToTray; a.red = 42;
+    CHECK(fensterdatei::Speichere(a, p)); CHECK(fensterdatei::Lade(b, p));
+    CHECK(b.windowX == 123); CHECK(b.themeId == 2); CHECK(b.minimizeToTray == a.minimizeToTray);
+    // Die Beleuchtung gehoert dem Dienst und steht hier nicht.
+    { std::ifstream f(p); const json j = json::parse(f); CHECK(!j.contains("red")); CHECK(!j.contains("lightsOff")); }
+    CHECK(b.red != 42);
+    CHECK(GetFileAttributesW((p + L".neu").c_str()) == INVALID_FILE_ATTRIBUTES);
+    for (const char* kaputt : {"", "{", "[]", "{\"windowX\":7,\"windowY\":\"links\"}"}) {
+        { std::ofstream f(p); f << kaputt; }
+        RGBConfig c; c.windowX = 5;
+        CHECK(!fensterdatei::Lade(c, p)); CHECK(c.windowX == 5);
+    }
+    DeleteFileW(p.c_str());
+    CHECK(fensterdatei::Pfad().size() > 12 && fensterdatei::Pfad() != RGBConfig::GetPath());
+}
+
+static void Aufgabe() {
+    const std::wstring x = aufgabe::Xml(L"C:\\A & B\\d.exe", L"--x=<1>", L"S-1-5-21-1-2-3-1001");
+    auto hat = [&](const wchar_t* s) { return x.find(s) != std::wstring::npos; };
+    CHECK(hat(L"<Command>C:\\A &amp; B\\d.exe</Command>")); CHECK(hat(L"<Arguments>--x=&lt;1&gt;</Arguments>"));
+    CHECK(hat(L"<WorkingDirectory>C:\\A &amp; B</WorkingDirectory>")); CHECK(hat(L"HighestAvailable")); CHECK(hat(L"PT0S"));
+    CHECK(hat(L"<UserId>S-1-5-21-1-2-3-1001</UserId>"));
+    CHECK(aufgabe::Xml(L"C:\\d.exe", L"", L"S").find(L"<Arguments>") == std::wstring::npos);
+    CHECK(aufgabe::GueltigeSid(aufgabe::EigeneSid()));
+    // Weder Systemkonten noch Gruppen noch etwas, das in der Befehlszeile weiterredet.
+    for (const wchar_t* s : {L"", L"S-1-5-18", L"S-1-5-32-544", L"S-1-1-0", L"BA", L"S-1-5-21", L"S-1-5-21-1\" /RU SYSTEM", L"x",
+                             L"S-1-5-21-1-2-3", L"S-1-5-21-0x1-2-3-1001", L"S-1-5-21-1-2-3-1001 "})
+        CHECK(!aufgabe::GueltigeSid(s));
+    CHECK(aufgabe::Probe().probe && !aufgabe::Echt().probe);
+    CHECK(aufgabe::Probe().name != aufgabe::Echt().name && aufgabe::Probe().ordner != aufgabe::Echt().ordner && aufgabe::Probe().pipe != aufgabe::Echt().pipe);
+}
+
+static bool Weg(const json& r) { return r["ok"] == false && r["fehler"] == "nicht_erreichbar"; }
+
+static void Kunde() {
+    const std::wstring name = L"OneClickRGB_Test_" + std::to_wstring(GetCurrentProcessId());
+    std::atomic<int> fragen{0};
+    auto antwort = [&](const std::string& s) -> std::string {
+        fragen++;
+        const json a = json::parse(s, nullptr, false);
+        const std::string b = a.is_object() ? a.value("befehl", "") : "";
+        if (b == "gross") return json{ {"ok", true}, {"x", std::string(100000, 'y')} }.dump();
+        if (b == "langsam") Sleep(1500);
+        if (b == "unsinn") return "kein json";
+        if (b == "ohne") return "{\"a\":1}";
+        return json{ {"ok", true}, {"v", a.value("v", 0)}, {"echo", b} }.dump();
+    };
+    DienstKunde k(name);
+    ULONGLONG t = GetTickCount64();
+    CHECK(Weg(k.Frage({ {"befehl", "stand"} }))); CHECK(GetTickCount64() - t < 500);
+
+    Pipe p; CHECK(p.Oeffne(name, antwort));
+    json r = k.Frage({ {"befehl", "stand"} });
+    CHECK(r["ok"] == true); CHECK(r["v"] == 1); CHECK(r["echo"] == "stand");
+    CHECK(k.Frage({ {"befehl", "gross"} })["x"].get<std::string>().size() == 100000);
+    CHECK(k.Frage({ {"befehl", "nach_gross"} })["echo"] == "nach_gross");
+    CHECK(Weg(k.Frage({ {"befehl", "unsinn"} }))); CHECK(Weg(k.Frage({ {"befehl", "ohne"} })));
+    CHECK(k.Frage({ {"befehl", "danach"} })["echo"] == "danach");
+
+    // Der Dienst hat getrennt (Stille, Neustart): die naechste Frage merkt nichts davon.
+    p.Schliesse(); CHECK(p.Oeffne(name, antwort));
+    CHECK(k.Frage({ {"befehl", "wieder"} })["echo"] == "wieder");
+
+    // Nach der Frist ist Schluss, ohne dass ein Auftrag doppelt ankommt; die
+    // verspaetete Antwort landet nicht bei der naechsten Frage.
+    int vorher = fragen; t = GetTickCount64();
+    CHECK(Weg(k.Frage({ {"befehl", "langsam"} }, 200))); CHECK(GetTickCount64() - t < 900);
+    CHECK(k.Frage({ {"befehl", "neu"} })["echo"] == "neu"); CHECK(fragen == vorher + 2);
+
+    std::thread ab([&] { Sleep(200); k.BrichAb(); });
+    t = GetTickCount64();
+    CHECK(Weg(k.Frage({ {"befehl", "langsam"} }))); CHECK(GetTickCount64() - t < 900);
+    ab.join(); vorher = fragen;
+    CHECK(Weg(k.Frage({ {"befehl", "stand"} }))); CHECK(fragen == vorher);
+    p.Schliesse();
+}
+
+int main() {
+    Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde();
+    printf(g_rot ? "FEHLER  Fensterteile: %d Pruefungen, %d falsch\n" : "OK      Fensterteile: %d Pruefungen, %d falsch\n", g_n, g_rot);
+    return g_rot ? 1 : 0;
+}

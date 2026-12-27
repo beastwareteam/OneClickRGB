@@ -2,7 +2,7 @@
  * OneClickRGB Complete - Full-featured RGB Control Application
  *
  * Features:
- * - All RGB devices (ASUS Aura, SteelSeries, EVision Keyboard, G.Skill RAM)
+ * - Bedient den Dienst (docs/Dienst_Schnittstelle.md); spricht selbst mit keinem Geraet
  * - Keyboard effects (Static, Breathing, Wave, Rainbow, Reactive, etc.)
  * - Edge LED modes (Static, Breathing, Wave, Spectrum, Off)
  * - Brightness and Speed control
@@ -47,17 +47,16 @@
 #include <vector>
 #include <thread>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <condition_variable>
 #include <objidl.h>
 #include <objbase.h>   // CreateStreamOnHGlobal fuer das Wasserzeichen-PNG
 #include <nlohmann/json.hpp>
 #include <gdiplus.h>
-#include <wtsapi32.h>
 #include <powrprof.h>
 #include <uxtheme.h>
 #include <dwmapi.h>
-#include "hidapi.h"
 #include "version.h"         // die eine Versionsangabe
 #include "channel_config.h"
 #include "app_config.h"
@@ -66,7 +65,11 @@
 #include "cli_args.h"        // token-exact flag parsing (unit-tested)
 #include "effect_limits.h"   // brightness/speed clamps + edge mode table
 #include "keyboard_layout.h" // key matrix decoded from the device (unit-tested)
-#include "kern/geraete.h"    // die Schreibwege zu den Geraeten
+#include "kern/geraete.h"    // nur Typen: gelinkt ist der Kern hier nicht
+#include "dienst/aufgabe.h"
+#include "dienst/kunde.h"
+#include "fenster/einstellungen.h"
+#include "fenster/spiegel.h"
 #include "power_manager.h"   // Systemlage und Geraeteinventar (Phase 4)
 
 using json = nlohmann::json;
@@ -122,7 +125,6 @@ void LoadSettings() { LoadAppSettings(); }
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "msimg32.lib")
-#pragma comment(lib, "wtsapi32.lib")
 #pragma comment(lib, "powrprof.lib")
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "dwmapi.lib")
@@ -287,11 +289,14 @@ static void UpdateHoverFlag(HWND hWnd, bool& flag) {
 #define ID_TRAY_STANDBY 3015
 #define ID_TRAY_SHUTDOWN 3016
 #define ID_TRAY_RESTART 3017
-#define ID_TIMER_RESUME 3020
 #define ID_TIMER_DEBOUNCE 3021
 #define APPLY_DEBOUNCE_MS 180
 #define WM_APP_STATUS_APPEND (WM_APP + 10)
 #define WM_APP_STATUS_CLEAR (WM_APP + 11)
+#define WM_APP_STAND        (WM_APP + 12)  // lParam: DienstStand*, wParam: eigene Aenderung
+#define WM_APP_DIENST       (WM_APP + 13)  // wParam: 1 erreichbar, 0 nicht
+#define WM_APP_EINRICHTEN   (WM_APP + 14)  // der Dienst fehlt oder ist aelter
+#define WM_APP_ZEIGEN       (WM_APP + 15)  // ein zweiter Start holt dieses Fenster vor
 
 // Custom titlebar buttons
 #define ID_BTN_MINIMIZE 3030
@@ -399,7 +404,6 @@ HBITMAP g_hLogoBitmap = NULL;
 Gdiplus::Image* g_pLogoImage = NULL;  // Keep GDI+ image for proper alpha
 int g_logoWidth = 0;
 int g_logoHeight = 0;
-bool g_skipApplyOnStart = false;  // Skip applying colors after theme/language restart
 
 //=============================================================================
 // MODERN UI COMPONENTS
@@ -548,7 +552,7 @@ Strings g_strEN = {
     // Status
     L"Status", L"Ready - Select color and click Apply",
     // Window title (version inserted at runtime via APP_VERSION)
-    L"Complete RGB Control [Admin: %s]",
+    L"Complete RGB Control [Service: %s]",
     // Color presets
     L"Blue", L"Red", L"Green", L"Cyan", L"Purple", L"White", L"Off",
     // Keyboard modes
@@ -605,7 +609,7 @@ Strings g_strDE = {
     // Status
     L"Status", L"Bereit - Farbe w\u00E4hlen und Anwenden klicken",
     // Window title (version inserted at runtime via APP_VERSION)
-    L"Komplette RGB-Steuerung [Admin: %s]",
+    L"Komplette RGB-Steuerung [Dienst: %s]",
     // Color presets
     L"Blau", L"Rot", L"Gr\u00FCn", L"Cyan", L"Lila", L"Wei\u00DF", L"Aus",
     // Keyboard modes
@@ -648,38 +652,18 @@ Strings g_strDE = {
 
 Strings* g_str = &g_strEN;
 
-//=============================================================================
-// ADMIN CHECK
-//=============================================================================
-
-bool IsRunningAsAdmin() {
-    BOOL isAdmin = FALSE;
-    PSID adminGroup = NULL;
-    SID_IDENTIFIER_AUTHORITY ntAuthority = SECURITY_NT_AUTHORITY;
-
-    if (AllocateAndInitializeSid(&ntAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID,
-            DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &adminGroup)) {
-        CheckTokenMembership(NULL, adminGroup, &isAdmin);
-        FreeSid(adminGroup);
-    }
-    return isAdmin != FALSE;
-}
-
 wchar_t g_windowTitle[256] = {0};
-
-//=============================================================================
-// GERAETEKERN
-//
-// Die Schreibwege liegen in src/kern. Die Funktionen hier geben den Zustand des
-// Fensters hinein; sie verschwinden, sobald das Fenster mit dem Dienst spricht.
-//=============================================================================
 
 void AppendStatus(const wchar_t* text);
 void ClearStatus();
 
-// Global instance - single source of truth for all persistent settings
-RGBConfig g_config;
-Geraete   g_geraete(g_config, AppendStatus, ClearStatus);
+// Die Lichtfelder darin sind ein Spiegel des Dienstes, der Rest sind die eigenen
+// Einstellungen des Fensters (fenster.json).
+RGBConfig          g_config;
+AsusHardwareConfig g_asusHwConfig;   // was der Dienst vom Board weiss
+
+// Was der Dienst als Naechstes tun soll. Es gilt immer nur der letzte Wunsch.
+enum class Auftrag { Keiner, Setzen, Aus, Zurueck, Anwenden };
 
 //=============================================================================
 // GLOBAL STATE
@@ -715,7 +699,7 @@ struct AppState : Lichtstand {
     bool autostart = false;
     bool minimizeToTray = true;
     bool autoApply = true;
-    bool& dryRun = g_geraete.trockenlauf;  // Dry-run mode: skip hardware communication
+    bool dryRun = false;  // Dry-run mode: spricht mit einem Dienst, der nichts schreibt
 
     // Status
     std::wstring statusLog;
@@ -727,7 +711,12 @@ struct AppState : Lichtstand {
     std::mutex applyMutex;
     std::condition_variable applyCv;
     bool applyWorkerRunning = false;
-    bool applyRequested = false;
+    Auftrag    auftrag = Auftrag::Keiner;
+    Lichtstand wunsch;             // gilt fuer Auftrag::Setzen
+    bool       einschalten = false;
+    bool       vorherSetzen = false;  // vor dem Ausschalten noch die letzte Wahl uebergeben
+    bool       auftragLaeuft = false;
+    bool       einrichten = false; // der Mensch hat der Einrichtung zugestimmt
     std::thread applyWorker;
 
     // Profiles
@@ -736,32 +725,10 @@ struct AppState : Lichtstand {
     std::wstring lastProfile;
 } g_state;
 
-AsusHardwareConfig& g_asusHwConfig   = g_geraete.asus;
-KbVerifyResult&     g_lastKbVerify   = g_geraete.tastaturBefund;
-EdgeVerifyResult&   g_lastEdgeVerify = g_geraete.kantenBefund;
-
-inline bool DryRunSkip(const wchar_t* was) { return g_geraete.DryRunSkip(was); }
-inline void InitAsusHardware() { g_geraete.InitAsusHardware(); }
-inline bool ScanAsusHardware() { return g_geraete.ScanAsusHardware(); }
-inline bool HasAsusHardwareChanged() { return g_geraete.HasAsusHardwareChanged(); }
-inline bool SetAsusAura(uint8_t r, uint8_t g, uint8_t b, bool ignoreOverride = false) { return g_geraete.SetAsusAura(r, g, b, ignoreOverride); }
-inline void SetAsusAuraQuick(uint8_t r, uint8_t g, uint8_t b) { g_geraete.SetAsusAuraQuick(r, g, b); }
-inline bool TestAsusChannel(int kanal, uint8_t r, uint8_t g, uint8_t b) { return g_geraete.TestAsusChannel(kanal, r, g, b); }
-inline bool SetSteelSeries(uint8_t r, uint8_t g, uint8_t b) { return g_geraete.SetSteelSeries(r, g, b); }
-inline bool SetSteelSeriesZones() { return g_geraete.SetSteelSeriesZones(); }
-inline bool IdentifyMouseZone(int zone, int ms = 3000) { return g_geraete.IdentifyMouseZone(zone, ms); }
-inline bool SetEVisionKeyboard(uint8_t r, uint8_t g, uint8_t b, uint8_t modus, uint8_t hell, uint8_t tempo) { return g_geraete.SetEVisionKeyboard(r, g, b, modus, hell, tempo); }
-inline bool SetEVisionEdge(uint8_t r, uint8_t g, uint8_t b, uint8_t modus, uint8_t hell, uint8_t tempo) { return g_geraete.SetEVisionEdge(r, g, b, modus, hell, tempo); }
-inline bool RestoreEVisionKeyboardPayload(const uint8_t in[18]) { return g_geraete.RestoreEVisionKeyboardPayload(in); }
-inline bool RestoreEVisionEdgePayload(const uint8_t in[10]) { return g_geraete.RestoreEVisionEdgePayload(in); }
-inline bool WriteEVisionRangeVerified(uint16_t lo, const uint8_t* d, int n, int* erste = nullptr) { return g_geraete.WriteEVisionRangeVerified(lo, d, n, erste); }
-inline KeyApplyResult ApplyKeyColorsToDevice(const std::vector<kblayout::Key>& tasten) { return g_geraete.ApplyKeyColorsToDevice(tasten, g_state); }
-inline bool SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) { return g_geraete.SetGSkillRAM(r, g, b); }
-inline void FullHIDReset() { g_geraete.FullHIDReset(g_state.enableRAM); }
-inline void ApplyColors() { g_geraete.ApplyColors(g_state); }
-inline bool ApplyLightsOff(int fristMs = -1) { return g_geraete.ApplyLightsOff(g_state, fristMs); }
-
-// Channels are now owned by g_config (app_config.h)
+// Zwei Leitungen zum Dienst: eine fuer den Arbeiter, eine fuer die Dialoge, damit
+// ein Regler nicht auf die Anwendung einer Farbe wartet.
+DienstKunde g_dienst(L"OneClickRGB");
+DienstKunde g_dienstDialog(L"OneClickRGB");
 
 //=============================================================================
 // UTILITY FUNCTIONS
@@ -770,20 +737,10 @@ inline bool ApplyLightsOff(int fristMs = -1) { return g_geraete.ApplyLightsOff(g
 // Window position storage
 int g_windowX = CW_USEDEFAULT, g_windowY = CW_USEDEFAULT;
 
+void SetAutoStart(bool enable);
+
 void SaveAppSettings() {
-    // Sync runtime state → unified config, then persist
-    g_config.red        = g_state.red;
-    g_config.green      = g_state.green;
-    g_config.blue       = g_state.blue;
-    g_config.brightness = g_state.brightness;
-    g_config.speed      = g_state.speed;
-    g_config.kbMode     = g_state.kbMode;
-    g_config.edgeMode   = g_state.edgeMode;
-    g_config.enableAura     = g_state.enableAura;
-    g_config.enableMouse    = g_state.enableMouse;
-    g_config.enableKeyboard = g_state.enableKeyboard;
-    g_config.enableRAM      = g_state.enableRAM;
-    g_config.enableEdge     = g_state.enableEdge;
+    // Nur die eigenen Einstellungen. Farbe, Effekte und Geraete speichert der Dienst.
     g_config.autostart      = g_state.autostart;
     g_config.minimizeToTray = g_state.minimizeToTray;
     g_config.autoApply      = g_state.autoApply;
@@ -811,11 +768,17 @@ void SaveAppSettings() {
         g_config.windowX = rc.left;
         g_config.windowY = rc.top;
     }
-    g_config.Save();
+    if (g_state.dryRun) return;
+    if (!fensterdatei::Speichere(g_config)) LogDebug("fenster.json konnte nicht geschrieben werden");
 }
 
 void LoadAppSettings() {
+    // config.json gehoert dem Dienst und wird hier nur gelesen: bis er antwortet,
+    // zeigt das Fenster den zuletzt gespeicherten Stand. Gibt es noch keine
+    // fenster.json, stammen auch die eigenen Einstellungen von dort (bis 3.6.0
+    // stand alles in einer Datei).
     g_config.Load();
+    const bool umzug = !fensterdatei::Lade(g_config);
     // Sync unified config → runtime state
     static_cast<Lichtstand&>(g_state) = LichtstandAus(g_config);
     g_config.edgeMode  = g_state.edgeMode;
@@ -837,6 +800,12 @@ void LoadAppSettings() {
     g_windowY = (g_config.windowY != -1) ? g_config.windowY : CW_USEDEFAULT;
     SetTheme(g_config.themeId);
     if (g_config.langId == 1) { g_lang = LANG_DE; g_str = &g_strDE; }
+    if (umzug && !g_state.dryRun) {
+        fensterdatei::Speichere(g_config);
+        // Der Autostart alter Fassungen startete ein Programm mit Adminrechten und
+        // wurde von Windows uebergangen. Dieses Fenster darf ihn benutzen.
+        if (g_config.autostart) SetAutoStart(true);
+    }
 }
 
 void AppendStatus(const wchar_t* text) {
@@ -1089,82 +1058,6 @@ bool EnableShutdownPrivilege() {
     return (GetLastError() == ERROR_SUCCESS);
 }
 
-// --- Resume gating -----------------------------------------------------------
-// A post-resume reset is expensive: FullHIDReset() tears down and re-enumerates
-// the whole HID stack and sleeps ~800ms, then every device is written again.
-//
-// Frueher konnten FUENF Quellen ihn anfordern: der Zeitsprung-Wachhund, die
-// beiden APM-Resume-Nachrichten, Display-an und Entsperren. Drei davon feuern
-// auch auf einer wachen Maschine. Jetzt ist es genau EINE - APM-Resume - und
-// die Torsteuerung darunter ist die zweite Sicherung, nicht die erste.
-//
-// Warum der Wachhund weg ist: er verglich, ob ein Sleep(1000) laenger als 5 s
-// gedauert hat, und setzte daraus g_suspendSeen - das eine Flag, dem die ganze
-// Torsteuerung vertraut. Unter Last, beim Auslagern oder an einem Haltepunkt
-// dauert ein Sleep(1000) laenger als 5 s, ohne dass irgendetwas geschlafen
-// haette. Auf diesem Rechner ist automatischer Standby ausgeschaltet
-// (powercfg: STANDBYIDLE = 0) und der Ruhezustand deaktiviert, PBT_APMSUSPEND
-// kann also praktisch nie feuern - und trotzdem kamen Ausloeser. Per Ausschluss
-// blieb nur der Wachhund.
-//
-// Ersetzt durch RegisterSuspendResumeNotification: ereignisgesteuert, im
-// Leerlauf null CPU. Eine Pausenlogik "Wachhund schlaeft bei Benutzereingabe"
-// haette den Sekundentakt nur ausgeduennt, nicht abgeschafft.
-//
-// Rules: only reset when a real suspend was observed, never more than one reset
-// at a time, and at most one per cooldown window.
-#define RESUME_COOLDOWN_MS 15000
-std::atomic<bool> g_suspendSeen{false};        // genuine standby observed
-std::atomic<bool> g_resetInFlight{false};      // reset currently running
-std::atomic<bool> g_resetArmed{false};         // timer already scheduled
-std::atomic<ULONGLONG> g_lastResetTick{0};     // completion time of last reset
-
-// Ein Suspend kann uns jetzt auf zwei Wegen erreichen: als Standardnachricht an
-// ein Top-Level-Fenster und ueber RegisterSuspendResumeNotification. Beide sind
-// erwuenscht - der zweite traegt auch dort, wo der erste ausbleibt -, aber der
-// Blackout soll deswegen nicht zweimal laufen.
-#define SUSPEND_DEBOUNCE_MS 5000
-std::atomic<ULONGLONG> g_lastSuspendTick{0};
-
-// Rueckgabewerte der Benachrichtigungs-Registrierungen. Sie wurden bisher
-// weggeworfen; damit war weder eine fehlgeschlagene Registrierung erkennbar
-// noch das Abmelden moeglich.
-HPOWERNOTIFY g_hDisplayNotify = NULL;
-HPOWERNOTIFY g_hSuspendNotify = NULL;
-
-// Die beiden Energie-GUIDs, ausgeschrieben mit ACHT gezaehlten Data4-Bytes.
-//
-// winnt.h deklariert sie ueber DEFINE_GUID nur als extern; die Definition kaeme
-// aus einer zusaetzlichen Bibliothek. Hier stehen sie deshalb als eigene
-// Konstanten, gegengelesen an Windows Kits/10/Include/10.0.26100.0/um/winnt.h
-// Zeile 16306 und 16458:
-//
-//   GUID_CONSOLE_DISPLAY_STATE  6fe69556-704a-47a0-8f24-c28d936fda47
-//   GUID_SYSTEM_AWAYMODE        98a7f580-01f7-48aa-9c0f-44352c29e5c0
-//
-// Genau hier stand der Fehler, der den ganzen Display-Zweig zu totem Code
-// gemacht hat: Data4 mit sieben Eintraegen, das 0xc2 fehlte. Wer diese Zeilen
-// aendert, zaehlt die geschweiften Klammern nach.
-static const GUID kGuidConsoleDisplayState =
-    { 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
-static const GUID kGuidSystemAwayMode =
-    { 0x98a7f580, 0x01f7, 0x48aa, { 0x9c, 0x0f, 0x44, 0x35, 0x2c, 0x29, 0xe5, 0xc0 } };
-
-// Arm the deferred post-resume reset. Silently ignores triggers that are not
-// backed by an actual suspend, and those inside the cooldown window.
-static void ScheduleResumeReset(HWND hWnd) {
-    if (!g_suspendSeen.load()) return;   // display-on / unlock while awake
-    if (g_resetInFlight.load()) return;
-    // Already scheduled: leave the pending timer alone. Re-arming on every
-    // event would push the deadline out indefinitely while the display keeps
-    // cycling, so the reset would never actually run.
-    if (g_resetArmed.load()) return;
-    ULONGLONG last = g_lastResetTick.load();
-    if (last && (GetTickCount64() - last) < RESUME_COOLDOWN_MS) return;
-    g_resetArmed = true;
-    SetTimer(hWnd, ID_TIMER_RESUME, 3000, NULL);
-}
-
 void SystemStandby() {
     AppendStatus(L"Initiating system standby...");
     SetSuspendState(FALSE, FALSE, FALSE);  // Standby (not hibernate)
@@ -1193,27 +1086,193 @@ void SystemRestart() {
 //=============================================================================
 
 
+static bool g_dienstDa = false;       // nur im Fensterfaden
+static bool g_reglerWartet = false;   // ein Regler wurde bewegt und noch nicht gesendet
+
+static void SetzeTitel() {
+    wchar_t rest[128];
+    swprintf_s(rest, 128, g_str->windowTitle, g_dienstDa ? L"\x2705" : L"\x274C");
+    swprintf_s(g_windowTitle, 256, L"%s v%s - %s%s", APP_NAME, APP_VERSION, rest, g_state.dryRun ? L" [DRY RUN]" : L"");
+    if (g_state.hWnd) SetWindowTextW(g_state.hWnd, g_windowTitle);
+}
+
+// Nur ein Fenster je Anmeldung. Ein Probelauf zaehlt fuer sich.
+static HANDLE g_einzelplatz = nullptr;
+static const wchar_t* Fensterklasse() { return g_state.dryRun ? L"OneClickRGBFenster_Probe" : L"OneClickRGBFenster"; }
+static void GibEinzelplatzFrei() {
+    if (g_einzelplatz) CloseHandle(g_einzelplatz);
+    g_einzelplatz = nullptr;
+}
+
+// Eine Antwort des Dienstes auf dem Weg in den Fensterfaden.
+struct DienstStand { json stand, einstellungen; };
+
+std::atomic<long long> g_nummer{-1};   // zuletzt uebernommene Aenderungsnummer des Dienstes
+
+std::wstring Weit(const std::string& s) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring w(n > 1 ? n - 1 : 0, L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    return w;
+}
+
+// Schreibt das Protokoll des Dienstes fort. Beginnt er eine neue Anwendung, faengt
+// auch die Anzeige von vorn an.
+static void HoleMeldungen() {
+    static unsigned long long gesehen = 0, ab = 0;
+    json m = g_dienst.Frage({ {"befehl", "meldungen"}, {"seit", gesehen} });
+    if (m["ok"] != true) return;
+    if (m.value("bis", 0ULL) < gesehen) {   // ein neu gestarteter Dienst zaehlt von vorn
+        gesehen = ab = 0;
+        m = g_dienst.Frage({ {"befehl", "meldungen"} });
+        if (m["ok"] != true) return;
+    }
+    if (m.value("ab", 0ULL) > ab) { ab = m.value("ab", 0ULL); if (gesehen) ClearStatus(); }
+    for (const json& z : m["zeilen"]) if (z.is_string()) AppendStatus(Weit(z.get<std::string>()).c_str());
+    gesehen = m.value("bis", 0ULL);
+}
+
+static void MeldeStand(json stand, bool eigen) {
+    DienstStand* d = new DienstStand{ std::move(stand), g_dienst.Frage({ {"befehl", "einstellungen"} }) };
+    if (!PostMessageW(g_state.hWnd, WM_APP_STAND, eigen, (LPARAM)d)) delete d;
+}
+
+// Startet den Dienst, wenn das ohne Rueckfrage geht; sonst bittet er das Fenster zu
+// fragen. "jetzt" heisst, der Mensch hat zugestimmt. Laeuft im Arbeiter.
+static void HoleDienst(const char* andereFassung, bool jetzt) {
+    static bool gefragt = false, gemeldet = false;
+    if (g_state.dryRun) return;   // den Probedienst startet, wer probiert
+    if (FindWindowW(L"OneClickRGBClass", nullptr)) {
+        if (!gemeldet) AppendStatus(L"Ein \u00E4lteres OneClickRGB l\u00E4uft noch. Bitte beende es \u00FCber sein Symbol neben der Uhr; danach geht es hier von selbst weiter.");
+        gemeldet = true;
+        return;
+    }
+    gemeldet = false;
+    const aufgabe::Ort ort = aufgabe::Echt();
+    if (!jetzt) {
+        if (!andereFassung && aufgabe::Vorhanden(ort)) { aufgabe::Starte(ort); return; }
+        if (!gefragt) PostMessageW(g_state.hWnd, WM_APP_EINRICHTEN, andereFassung != nullptr, 0);
+        gefragt = true;
+        return;
+    }
+
+    const std::wstring exe = aufgabe::EigenerOrdner() + L"\\OneClickRGBDienst.exe";
+    const std::wstring arg = L"--einrichten --fuer=" + aufgabe::EigeneSid();
+    SHELLEXECUTEINFOW s = {sizeof(s)};
+    s.fMask = SEE_MASK_NOCLOSEPROCESS;
+    s.hwnd = g_state.hWnd;
+    s.lpVerb = L"runas";
+    s.lpFile = exe.c_str();
+    s.lpParameters = arg.c_str();
+    if (!ShellExecuteExW(&s) || !s.hProcess) {
+        AppendStatus(GetLastError() == ERROR_CANCELLED
+            ? L"Dienst nicht eingerichtet: Die Adminrechte wurden abgelehnt. APPLY fragt noch einmal."
+            : L"Dienst nicht eingerichtet: OneClickRGBDienst.exe lie\u00DF sich nicht starten.");
+        return;
+    }
+    DWORD rc = (DWORD)-1;
+    if (WaitForSingleObject(s.hProcess, 120000) == WAIT_OBJECT_0) GetExitCodeProcess(s.hProcess, &rc);
+    CloseHandle(s.hProcess);
+    if (rc == aufgabe::OK) { AppendStatus(L"Dienst eingerichtet."); return; }
+    wchar_t b[128];
+    swprintf(b, 128, L"Dienst nicht eingerichtet (Fehler %lu, siehe docs\\Dienst_Schnittstelle.md).", rc);
+    AppendStatus(b);
+}
+
+// Der einzige Faden, der von sich aus mit dem Dienst spricht: fuehrt Wuensche aus und
+// sieht sonst einmal je Sekunde nach, ob jemand anderes etwas geaendert hat.
 void ApplyWorkerLoop() {
-    while (true) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);   // ShellExecuteEx verlangt es
+    int  da = -1;                 // -1: noch nicht gefragt
+    bool fassungGefragt = false;
+    ULONGLONG naechsterStart = 0;
+    unsigned  pauseMs = 5000;     // zwischen Startversuchen, waechst bis zu einer Minute
+    for (;;) {
+        Auftrag was;
+        Lichtstand wunsch;
+        bool ein, vorher, einrichten;
         {
             std::unique_lock<std::mutex> lock(g_state.applyMutex);
-            g_state.applyCv.wait(lock, [] {
-                return !g_state.applyWorkerRunning || g_state.applyRequested;
-            });
-            if (!g_state.applyWorkerRunning) {
-                break;
-            }
-            g_state.applyRequested = false;
+            const auto bereit = [&] {
+                return !g_state.applyWorkerRunning || g_state.einrichten || (da == 1 && g_state.auftrag != Auftrag::Keiner);
+            };
+            if (da != -1) g_state.applyCv.wait_for(lock, std::chrono::seconds(1), bereit);
+            if (!g_state.applyWorkerRunning) break;
+            was = g_state.auftrag;
+            wunsch = g_state.wunsch;
+            ein = g_state.einschalten;
+            vorher = g_state.vorherSetzen;
+            einrichten = g_state.einrichten;
+            g_state.einrichten = g_state.vorherSetzen = false;
+            g_state.auftrag = Auftrag::Keiner;
+            g_state.einschalten = false;
+            g_state.auftragLaeuft = was != Auftrag::Keiner;
         }
-        ApplyColors();
+
+        json r;
+        if (vorher) {
+            json s = spiegel::Setzen(wunsch, ein);
+            s["warten"] = false;
+            g_dienst.Frage(s);
+        }
+        switch (was) {
+            case Auftrag::Keiner:   r = g_dienst.Frage({ {"befehl", "stand"} }, 5000); break;
+            case Auftrag::Setzen:   r = g_dienst.Frage(spiegel::Setzen(wunsch, ein)); break;
+            case Auftrag::Aus:      r = g_dienst.Frage({ {"befehl", "aus"} }); break;
+            case Auftrag::Zurueck:  r = g_dienst.Frage({ {"befehl", "zurueck"} }); break;
+            case Auftrag::Anwenden: r = g_dienst.Frage({ {"befehl", "anwenden"} }); break;
+        }
+        const bool ok = r["ok"] == true;
+        const bool weg = !ok && r.value("fehler", "") == "nicht_erreichbar";
+        {
+            std::lock_guard<std::mutex> lock(g_state.applyMutex);
+            g_state.auftragLaeuft = false;
+            // Ohne Dienst geht kein Wunsch verloren, er wartet. Ein neuerer gewinnt.
+            if (weg && was != Auftrag::Keiner && g_state.auftrag == Auftrag::Keiner) {
+                g_state.auftrag = was;
+                g_state.wunsch = wunsch;
+                g_state.einschalten = ein;
+                g_state.vorherSetzen = vorher;
+            }
+        }
+        if ((weg ? 0 : 1) != da) {
+            da = weg ? 0 : 1;
+            PostMessageW(g_state.hWnd, WM_APP_DIENST, da, 0);
+            if (weg) g_nummer = -1;
+        }
+        if (weg) {
+            if (einrichten || GetTickCount64() >= naechsterStart) {
+                HoleDienst(nullptr, einrichten);
+                naechsterStart = GetTickCount64() + pauseMs;
+                pauseMs = (std::min)(pauseMs * 2, 60000u);
+            }
+            continue;
+        }
+        pauseMs = 5000;
+        if (!ok) {
+            AppendStatus((L"Dienst: " + Weit(r.value("text", "abgewiesen"))).c_str());
+            if (was != Auftrag::Keiner) r = g_dienst.Frage({ {"befehl", "stand"} }, 5000);
+            if (r["ok"] != true) continue;
+        }
+        const std::string fassung = r.value("version", "");
+        if (fassung != OCRGB_VERSION_TEXT && (einrichten || !fassungGefragt)) {
+            if (!fassungGefragt) AppendStatus((L"Der Dienst hat Fassung " + Weit(fassung) + L", dieses Fenster " APP_VERSION L".").c_str());
+            fassungGefragt = true;
+            HoleDienst(fassung.c_str(), einrichten);
+        }
+        if (was != Auftrag::Keiner) HoleMeldungen();
+        if (was != Auftrag::Keiner || r.value("nummer", 0LL) != g_nummer) {
+            if (g_nummer == -1) HoleMeldungen();
+            MeldeStand(r, was != Auftrag::Keiner);
+        }
     }
+    CoUninitialize();
 }
 
 void StartApplyWorker() {
     std::lock_guard<std::mutex> lock(g_state.applyMutex);
     if (g_state.applyWorkerRunning) return;
     g_state.applyWorkerRunning = true;
-    g_state.applyRequested = false;
     g_state.applyWorker = std::thread(ApplyWorkerLoop);
 }
 
@@ -1221,26 +1280,41 @@ void StopApplyWorker() {
     {
         std::lock_guard<std::mutex> lock(g_state.applyMutex);
         g_state.applyWorkerRunning = false;
-        g_state.applyRequested = false;
     }
     g_state.applyCv.notify_all();
+    g_dienst.BrichAb();
     if (g_state.applyWorker.joinable()) {
         g_state.applyWorker.join();
     }
 }
 
-void RequestApplyColors(bool force) {
-    (void)force;
+static void Beauftrage(Auftrag was, bool einschalten) {
     {
         std::lock_guard<std::mutex> lock(g_state.applyMutex);
-        g_state.applyRequested = true;
+        // Nur der letzte Wunsch zaehlt. Eine Farbe, die noch nicht abgeschickt ist,
+        // geht dabei nicht verloren: sie wird vor dem Ausschalten uebergeben.
+        const bool offen = g_state.auftrag == Auftrag::Setzen || g_state.vorherSetzen;
+        g_state.einschalten = einschalten || (offen && g_state.einschalten);
+        g_state.vorherSetzen = offen && was != Auftrag::Setzen;
+        g_state.auftrag = was;
+        if (was == Auftrag::Setzen) g_state.wunsch = g_state;
     }
     g_state.applyCv.notify_one();
 }
 
+// force: der Mensch will Licht. Ohne das bleibt eine ausgeschaltete Beleuchtung aus,
+// und der Dienst merkt sich die Werte nur.
+void RequestApplyColors(bool force) { Beauftrage(Auftrag::Setzen, force); }
+
 void CommitStateAndApply(bool forceApply) {
     SaveSettings();
     RequestApplyColors(forceApply);
+}
+
+// Der Mensch hat zugestimmt, den Dienst einzurichten.
+static void RichteDienstEin() {
+    { std::lock_guard<std::mutex> lock(g_state.applyMutex); g_state.einrichten = true; }
+    g_state.applyCv.notify_one();
 }
 
 //=============================================================================
@@ -1332,10 +1406,6 @@ void UpdateSliders() {
 //=============================================================================
 
 void SetPresetColor(int r, int g, int b) {
-    // Wer eine Farbe waehlt, will Licht. Bliebe lightsOff stehen, wuerde die
-    // Konfiguration "aus" behaupten, waehrend die Geraete leuchten - und der
-    // naechste Start haette sie wieder ausgeschaltet.
-    g_config.lightsOff = false;
     g_state.red = (uint8_t)r;
     g_state.green = (uint8_t)g;
     g_state.blue = (uint8_t)b;
@@ -1346,8 +1416,8 @@ void SetPresetColor(int r, int g, int b) {
         swprintf(hex, 10, L"#%02X%02X%02X", r, g, b);
         SetWindowTextW(g_state.hEditHex, hex);
     }
-    // Save to settings
-    CommitStateAndApply(false);
+    // Wer eine Farbe waehlt, will Licht.
+    CommitStateAndApply(true);
 }
 
 void UpdateAllControls() {
@@ -1387,38 +1457,16 @@ void UpdateAllControls() {
 }
 
 
-// Der Aus-Knopf als Schalter. Erster Druck sichert den Stand und schaltet aus,
-// zweiter stellt Farbe, Modi und Helligkeit exakt wieder her.
+// Der Aus-Knopf als Schalter. Den Stand davor merkt sich der Dienst; er stellt ihn
+// auch dann wieder her, wenn inzwischen ein anderes Programm ausgeschaltet hat.
 void ToggleLightsOff() {
-    if (!g_config.lightsOff) {
-        g_config.savedR          = g_state.red;
-        g_config.savedG          = g_state.green;
-        g_config.savedB          = g_state.blue;
-        g_config.savedKbMode     = (uint8_t)g_state.kbMode;
-        g_config.savedEdgeMode   = (uint8_t)g_state.edgeMode;
-        g_config.savedBrightness = (uint8_t)g_state.brightness;
-        g_config.lightsOff       = true;
-        SaveSettings();
-
-        ClearStatus();
-        AppendStatus(L"=== Beleuchtung ausschalten ===");
-        // Nicht im Nachrichtenzweig: die Setter schlafen zwischen den Writes,
-        // und eine blockierte Pumpe laesst das Fenster einfrieren.
-        std::thread([] { ApplyLightsOff(); }).detach();
-    } else {
-        g_state.red        = g_config.savedR;
-        g_state.green      = g_config.savedG;
-        g_state.blue       = g_config.savedB;
-        g_state.kbMode     = g_config.savedKbMode;
-        g_state.edgeMode   = NormalizeEdgeMode(g_config.savedEdgeMode);
-        g_state.brightness = g_config.savedBrightness;
-        g_config.lightsOff = false;
-
-        UpdateAllControls();
-        ClearStatus();
-        AppendStatus(L"=== Beleuchtung wieder an ===");
-        CommitStateAndApply(true);
+    if (g_reglerWartet) {
+        KillTimer(g_state.hWnd, ID_TIMER_DEBOUNCE);
+        g_reglerWartet = false;
+        RequestApplyColors(!g_config.lightsOff);
     }
+    g_config.lightsOff = !g_config.lightsOff;   // sofort, damit ein zweiter Druck stimmt
+    Beauftrage(g_config.lightsOff ? Auftrag::Aus : Auftrag::Zurueck, false);
 }
 
 // Sagt einmal beim Start, welche Aura-Kanaele nicht der Globalfarbe folgen.
@@ -1673,8 +1721,9 @@ void MinimizeToTray() {
 }
 
 void RestoreFromTray() {
-    ShowWindow(g_state.hWnd, SW_SHOW);
-    SetForegroundWindow(g_state.hWnd);
+    // Ein Probelauf nimmt niemandem den Fokus.
+    ShowWindow(g_state.hWnd, g_state.dryRun ? SW_SHOWNOACTIVATE : SW_SHOW);
+    if (!g_state.dryRun) SetForegroundWindow(g_state.hWnd);
     g_state.minimizedToTray = false;
 }
 
@@ -1868,8 +1917,8 @@ static LRESULT CALLBACK ChanSettingsWndProc(HWND hWnd, UINT msg, WPARAM wParam, 
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (id == IDOK) {
-            // Values already updated live via WM_HSCROLL; just save & close
-            SaveSettings();
+            // Nur merken; der Aufrufer laesst danach alles neu anwenden.
+            for (int i = 0; i < 8; i++) g_dienstDialog.Frage(spiegel::Kanal(i, g_config.aura[i], false));
             HWND hPar = d ? d->hParent : GetWindow(hWnd, GW_OWNER);
             if (d) { delete d; SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0); d = nullptr; }
             if (hPar) { EnableWindow(hPar, TRUE); SetForegroundWindow(hPar); }
@@ -1888,6 +1937,7 @@ static LRESULT CALLBACK ChanSettingsWndProc(HWND hWnd, UINT msg, WPARAM wParam, 
                 SetWindowTextW(d->hValB[i], L"100");
             }
         } else if (id == IDCANCEL) {
+            g_nummer = -1;   // die Regler haben den Spiegel verstellt: neu holen
             HWND hPar = d ? d->hParent : GetWindow(hWnd, GW_OWNER);
             if (d) { delete d; SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0); d = nullptr; }
             if (hPar) { EnableWindow(hPar, TRUE); SetForegroundWindow(hPar); }
@@ -2060,9 +2110,16 @@ static int s_asusPendingChannel = -1;
 // A channel with "Aktiv" unchecked goes to 0,0,0 through ApplyCorrection.
 static bool AsusApplyRow(int ch) {
     if (ch < 0 || ch >= AURA_CONFIG_CHANNELS) return false;
-    uint8_t r, g, b;
-    AsusRowColor(ch, r, g, b);
-    return TestAsusChannel(ch, r, g, b);
+    const json a = g_dienstDialog.Frage(spiegel::Kanal(ch, g_config.aura[ch], true));
+    return a["ok"] == true && a.value("gesendet", false);
+}
+
+// Was noch auf die Entprellung wartet, jetzt senden. Ohne das ginge der letzte Zug
+// verloren, wenn gleich danach ein anderer Regler oder das Fenster dran ist.
+static void AsusFlush() {
+    const int ch = s_asusPendingChannel;
+    s_asusPendingChannel = -1;
+    if (ch >= 0) AsusApplyRow(ch);
 }
 
 // Pull sliders, labels and preview of one row back from g_config - used after
@@ -2308,6 +2365,7 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 InvalidateRect(g_asusTest->hColorPreview[ch], NULL, TRUE);
 
                 // Live apply with debouncing (150ms delay)
+                if (s_asusPendingChannel != ch) AsusFlush();
                 s_asusPendingChannel = ch;
                 KillTimer(hWnd, ID_TIMER_DEBOUNCE);
                 SetTimer(hWnd, ID_TIMER_DEBOUNCE, 150, NULL);
@@ -2333,7 +2391,6 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 g_config.aura[i].enabled =
                     (SendMessage(g_asusTest->hCheckBox[i], BM_GETCHECK, 0, 0) == BST_CHECKED);
                 AsusApplyRow(i);
-                SaveSettings();
                 return TRUE;
             }
         }
@@ -2345,7 +2402,6 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 g_config.aura[i].override_active = !follows;
                 if (follows) AsusSyncRowControls(i);   // sliders back to the global colour
                 AsusApplyRow(i);
-                SaveSettings();
                 wchar_t buf[80];
                 swprintf(buf, 80, follows ? L"Kanal %d folgt wieder der Globalfarbe"
                                           : L"Kanal %d beh\u00E4lt seine eigene Farbe", i);
@@ -2359,10 +2415,10 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
             for (int i = 0; i < g_asusTest->numChannels; i++) {
                 if (AsusApplyRow(i)) sent++;
             }
-            SaveSettings();
             // No GET command for Aura -> "sent", never "applied". CLAUDE.md rule 1.
             wchar_t buf[128];
-            swprintf(buf, 128, L"%d/%d Kan\u00E4le geschrieben (ohne Read-back - nicht verifiziert)",
+            if (g_config.lightsOff) wcscpy_s(buf, L"Gemerkt. Die Beleuchtung ist ausgeschaltet und bleibt es.");
+            else swprintf(buf, 128, L"%d/%d Kan\u00E4le geschrieben (ohne Read-back - nicht verifiziert)",
                      sent, g_asusTest->numChannels);
             SetWindowTextW(g_asusTest->hStatus, buf);
         }
@@ -2374,7 +2430,6 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 SendMessage(g_asusTest->hCheckBox[i], BM_SETCHECK, BST_UNCHECKED, 0);
                 AsusApplyRow(i);
             }
-            SaveSettings();
             SetWindowTextW(g_asusTest->hStatus, L"Alle Kanaele deaktiviert und gespeichert");
         }
         else if (id == ID_ASUS_FOLLOW_ALL) {
@@ -2382,15 +2437,13 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                 g_config.aura[i].override_active = false;
                 SendMessage(g_asusTest->hFollowBox[i], BM_SETCHECK, BST_CHECKED, 0);
                 AsusSyncRowControls(i);
+                g_dienstDialog.Frage(spiegel::Kanal(i, g_config.aura[i], false));
             }
-            SaveSettings();
-            RequestApplyColors(true);
+            RequestApplyColors(false);
             SetWindowTextW(g_asusTest->hStatus, L"Alle Kanaele folgen wieder der Globalfarbe");
         }
         else if (id == ID_ASUS_CLOSE) {
-            // asus_hw_config.bin stays a pure hardware cache (firmware, 0xB0
-            // table, derived topology). Channel colours live in config.json.
-            SaveSettings();
+            AsusFlush();
             EndDialog(hWnd, IDOK);
         }
         break;
@@ -2399,19 +2452,13 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
     case WM_TIMER:
         if (wParam == ID_TIMER_DEBOUNCE) {
             KillTimer(hWnd, ID_TIMER_DEBOUNCE);
-            int ch = s_asusPendingChannel;
-            s_asusPendingChannel = -1;
-            if (g_asusTest && ch >= 0 && ch < g_asusTest->numChannels) {
-                AsusApplyRow(ch);
-                SaveSettings();   // survives X, Esc and a crash
-            }
+            AsusFlush();   // survives X, Esc and a crash
         }
         break;
 
     case WM_CLOSE:
-        // Same as "Schliessen": the hardware was written long ago, so closing
-        // must not be the one path that loses the setting.
-        SaveSettings();
+        // Same as "Schliessen": closing must not be the one path that loses the setting.
+        AsusFlush();
         EndDialog(hWnd, IDCANCEL);
         break;
 
@@ -2534,6 +2581,78 @@ static void PwrFillList(PowerMgrDialog* d) {
                      (LPARAM)L"(kein Geraet ist zum Abschalten freigegeben)");
 }
 
+// Schaltet die angehakten Geraete ab oder nimmt alles zurueck. Braucht Adminrechte.
+static std::wstring EnergieSchalten(bool zurueck) {
+    wchar_t buf[320];
+    if (g_state.dryRun) return L"[DRY] Kein Geraet geschaltet.";
+    if (zurueck) {
+        std::vector<std::wstring> failed;
+        const int n = powermgr::RestoreAll(failed);
+        if (failed.empty()) swprintf(buf, 320, L"%d Geraet(e) wiederhergestellt. Das Journal ist leer.", n);
+        else swprintf(buf, 320, L"%d wiederhergestellt, %u NICHT: %s", n, (unsigned)failed.size(), failed[0].c_str());
+        return buf;
+    }
+    std::vector<powermgr::DeviceEntry> devs;
+    std::string fehler;
+    if (!powermgr::Inventory(devs, fehler)) return L"Die Geraeteliste liess sich nicht lesen. Es wurde nichts geaendert.";
+    int ok = 0, reboot = 0, bad = 0;
+    std::wstring lastDetail;
+    for (const powermgr::DeviceEntry& e : devs) {
+        if (e.safety == powermgr::SAFE_BLOCKED || !PwrIsOptedIn(e.instanceId)) continue;
+        std::wstring detail;
+        const powermgr::SwitchResult r = powermgr::DisableAndRecord(e.instanceId, e.description, detail);
+        if (r == powermgr::SW_OK)                 ok++;
+        else if (r == powermgr::SW_NEEDS_REBOOT)  reboot++;
+        else { bad++; lastDetail = detail; }
+    }
+    swprintf(buf, 320, L"%d verifiziert deaktiviert, %d erst nach Neustart, %d fehlgeschlagen%s%s",
+             ok, reboot, bad, bad ? L" - " : L"", bad ? lastDetail.c_str() : L"");
+    return buf;
+}
+
+static std::wstring EnergieErgebnisPfad() { return GetAppDataPath() + L"\\energie_ergebnis.txt"; }
+
+// Dasselbe Programm mit Adminrechten, nur fuer diesen einen Schritt. Es liest die
+// Auswahl aus fenster.json und legt sein Ergebnis als Text ab.
+static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
+    SaveSettings();
+    if (g_state.dryRun || aufgabe::HatAdminrechte()) return EnergieSchalten(zurueck);
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    const std::wstring datei = EnergieErgebnisPfad();
+    DeleteFileW(datei.c_str());
+    const std::wstring arg = std::wstring(zurueck ? L"--energie-zurueck" : L"--energie-anwenden") + L" --fuer=" + aufgabe::EigeneSid();
+    SHELLEXECUTEINFOW s = {sizeof(s)};
+    s.fMask = SEE_MASK_NOCLOSEPROCESS;
+    s.hwnd = hWnd;
+    s.lpVerb = L"runas";
+    s.lpFile = exe;
+    s.lpParameters = arg.c_str();
+    if (!ShellExecuteExW(&s) || !s.hProcess) return L"Abgebrochen: Ohne Adminrechte wurde nichts geaendert.";
+    const DWORD warten = WaitForSingleObject(s.hProcess, 120000);
+    DWORD rc = 1;
+    GetExitCodeProcess(s.hProcess, &rc);
+    CloseHandle(s.hProcess);
+    if (warten == WAIT_OBJECT_0 && rc == 5)
+        return L"Nichts geaendert: Die Adminrechte gehoeren zu einem anderen Windows-Konto, dessen Einstellungen leer sind.";
+    std::ifstream f(datei, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    DeleteFileW(datei.c_str());
+    return text.empty() ? L"UNBEKANNT, ob etwas geschaltet wurde: Der Schritt mit Adminrechten hat nichts gemeldet." : Weit(text);
+}
+
+// Der Lauf mit Adminrechten. Rueckgabe 5: anderes Konto, nichts getan.
+static int EnergieAuftrag(const char* cmdline) {
+    const cli::Flag fuer = cli::Find(cmdline, "--fuer");
+    if (std::wstring(fuer.value.begin(), fuer.value.end()) != aufgabe::EigeneSid()) return 5;
+    LoadAppSettings();
+    const std::string text = powermgr::W2U8(EnergieSchalten(cli::Find(cmdline, "--energie-zurueck").present));
+    std::ofstream f(EnergieErgebnisPfad(), std::ios::binary | std::ios::trunc);
+    f << text;
+    return f.good() ? 0 : 1;
+}
+
 INT_PTR CALLBACK PowerMgrDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_INITDIALOG: {
@@ -2627,10 +2746,9 @@ INT_PTR CALLBACK PowerMgrDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
                          L"\"Alles zuruecknehmen\" stellt sie wieder her.",
                          (unsigned)jr.size());
                 SetWindowTextW(g_pwrDlg->hStatus, buf);
-            } else if (!IsUserAnAdmin()) {
+            } else if (!aufgabe::HatAdminrechte()) {
                 SetWindowTextW(g_pwrDlg->hStatus,
-                    L"Ohne Adminrechte laesst sich kein Geraet schalten - "
-                    L"die Liste zeigt trotzdem den gemessenen Stand.");
+                    L"Zum Schalten fragt Windows nach Adminrechten.");
             }
         }
         return TRUE;
@@ -2676,29 +2794,7 @@ INT_PTR CALLBACK PowerMgrDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
         }
 
         if (id == ID_PWR_APPLY) {
-            if (!IsUserAnAdmin()) {
-                SetWindowTextW(g_pwrDlg->hStatus,
-                    L"Abgebrochen: Geraete schalten braucht Adminrechte. Es wurde nichts geaendert.");
-                return TRUE;
-            }
-            int ok = 0, reboot = 0, bad = 0;
-            std::wstring lastDetail;
-            for (size_t k = 0; k < g_pwrDlg->shown.size(); ++k) {
-                const powermgr::DeviceEntry& e = g_pwrDlg->devs[g_pwrDlg->shown[k]];
-                if (!PwrIsOptedIn(e.instanceId)) continue;
-                std::wstring detail;
-                const powermgr::SwitchResult r =
-                    powermgr::DisableAndRecord(e.instanceId, e.description, detail);
-                if (r == powermgr::SW_OK)                 ok++;
-                else if (r == powermgr::SW_NEEDS_REBOOT)  reboot++;
-                else { bad++; lastDetail = detail; }
-            }
-            wchar_t buf[320];
-            swprintf(buf, 320,
-                     L"%d verifiziert deaktiviert, %d erst nach Neustart, %d fehlgeschlagen%s%s",
-                     ok, reboot, bad,
-                     bad ? L" - " : L"", bad ? lastDetail.c_str() : L"");
-            SetWindowTextW(g_pwrDlg->hStatus, buf);
+            SetWindowTextW(g_pwrDlg->hStatus, EnergieAusfuehren(hWnd, false).c_str());
 
             std::string ie;
             powermgr::Inventory(g_pwrDlg->devs, ie);
@@ -2707,15 +2803,7 @@ INT_PTR CALLBACK PowerMgrDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
         }
 
         if (id == ID_PWR_RESTORE_ALL) {
-            std::vector<std::wstring> failed;
-            const int n = powermgr::RestoreAll(failed);
-            wchar_t buf[320];
-            if (failed.empty())
-                swprintf(buf, 320, L"%d Geraet(e) wiederhergestellt. Das Journal ist leer.", n);
-            else
-                swprintf(buf, 320, L"%d wiederhergestellt, %u NICHT: %s",
-                         n, (unsigned)failed.size(), failed[0].c_str());
-            SetWindowTextW(g_pwrDlg->hStatus, buf);
+            SetWindowTextW(g_pwrDlg->hStatus, EnergieAusfuehren(hWnd, true).c_str());
 
             std::string ie;
             powermgr::Inventory(g_pwrDlg->devs, ie);
@@ -2855,9 +2943,8 @@ static KeyLayoutDialog* g_keyDlg = nullptr;
 // A mode that animates cannot be the one that shows a static per-key pattern,
 // so these are the ones worth asking about - and until --ask=perkey has named
 // one, the list is a list of candidates and nothing more.
-static const uint8_t KEY_CUSTOM_MODE_CANDIDATES[] = { 0x00, 0x04, 0x09, 0x13, 0x14 };
-static const int KEY_CUSTOM_MODE_COUNT =
-    (int)(sizeof(KEY_CUSTOM_MODE_CANDIDATES) / sizeof(KEY_CUSTOM_MODE_CANDIDATES[0]));
+static const uint8_t (&KEY_CUSTOM_MODE_CANDIDATES)[namen::kTastenModusZahl] = namen::kTastenModus;
+static const int KEY_CUSTOM_MODE_COUNT = namen::kTastenModusZahl;
 
 // Unit box -> pixel keycap. The gap is taken out of the box rather than added
 // between boxes, so a 2-unit key stays exactly twice as wide as a 1-unit one
@@ -2907,22 +2994,23 @@ static void KeySetStatus(const wchar_t* text) {
 static void KeyReloadLayout() {
     if (!g_keyDlg) return;
 
-    std::lock_guard<std::mutex> ioLock(g_geraete.io);
-    hid_init();
-    // The editor does not paint the 0x2C0 bytes, so it does not read them.
-    std::vector<kblayout::Key> keys = ReadKeyLayoutStandalone(nullptr, nullptr, false);
+    const json antwort = g_dienstDialog.Frage({ {"befehl", "tasten_lesen"} });
+    std::vector<kblayout::Key> keys = spiegel::Tasten(antwort);
 
-    // The 18-byte keyboard block: [mode, bright, speed, dir, rand, R, G, B, ...]
-    // starting at profile_base+0x01, so R/G/B are indices 5..7.
-    uint8_t  kbBlock[18] = {0};
-    uint8_t  prof = 0;
-    uint16_t off  = 0;
-    const bool haveProfile = ReadEVisionKeyboardPayload(kbBlock, &prof, &off);
-    hid_exit();
+    uint8_t kbModus = 0, kbR = 0, kbG = 0, kbB = 0, prof = 0;
+    bool haveProfile = false;
+    try {
+        const json& p = antwort.at("profil");
+        if (p.at("gelesen").get<bool>()) {
+            kbModus = p.at("modus").get<uint8_t>();
+            prof = p.at("nummer").get<uint8_t>();
+            haveProfile = namen::LiesFarbe(p.at("farbe").get<std::string>(), kbR, kbG, kbB);
+        }
+    } catch (const std::exception&) { haveProfile = false; }
 
     g_keyDlg->layoutFromDevice = !keys.empty();
     g_keyDlg->profileColorRead = haveProfile;
-    g_keyDlg->profileMode      = haveProfile ? kbBlock[0] : (uint8_t)0;
+    g_keyDlg->profileMode      = kbModus;
 
     if (keys.empty()) {
         // No fallback board. A layout nobody read is not a layout, and offering
@@ -2931,20 +3019,19 @@ static void KeyReloadLayout() {
         g_keyDlg->keys.clear();
         g_keyDlg->boxes.clear();
         g_keyDlg->selected.clear();
-        KeySetStatus(L"Tastatur nicht erreichbar - kein Layout gelesen. "
+        KeySetStatus(antwort["ok"] != true ? L"Der Dienst antwortet nicht - es wird nichts angezeigt und nichts geschrieben."
+                   : L"Tastatur nicht erreichbar - kein Layout gelesen. "
                      L"Es wird nichts angezeigt und nichts geschrieben.");
     } else {
-        // Live colour first, saved per-key choices second.
+        // Die Farben hat der Dienst schon gelegt: Profilfarbe, darueber die eigene Wahl.
         if (haveProfile) {
-            kblayout::SeedKeyColors(keys, kbBlock[5], kbBlock[6], kbBlock[7]);
             // Keep the picker on the same colour, so the first click does not
             // jump the board to something the user never chose.
-            g_keyDlg->r = kbBlock[5];
-            g_keyDlg->g = kbBlock[6];
-            g_keyDlg->b = kbBlock[7];
+            g_keyDlg->r = kbR;
+            g_keyDlg->g = kbG;
+            g_keyDlg->b = kbB;
             if (g_keyDlg->hPreview) InvalidateRect(g_keyDlg->hPreview, NULL, TRUE);
         }
-        ZonesToKeyLayout(g_config.keyboardZones, keys);
 
         g_keyDlg->keys  = keys;
         g_keyDlg->boxes = kblayout::ComputeKeyBoxes(keys);
@@ -2956,13 +3043,13 @@ static void KeyReloadLayout() {
                      L"%d Tasten vom Ger\u00E4t gelesen. Die aktuelle Profilfarbe war nicht "
                      L"lesbar - die Tasten zeigen deshalb keine Farbe an.",
                      (int)keys.size());
-        } else if (kbBlock[0] == (uint8_t)KB_MODE_STATIC) {
+        } else if (kbModus == (uint8_t)KB_MODE_STATIC) {
             swprintf(msg, 420,
                      L"%d Tasten. Aktuelle Profilfarbe %02X%02X%02X (P%d, Modus 0x%02X = "
                      L"statisch) - das zeigt die Tastatur gerade. Taste anklicken oder "
                      L"doppelklicken zum \u00C4ndern.",
-                     (int)keys.size(), kbBlock[5], kbBlock[6], kbBlock[7],
-                     (int)prof, (unsigned)kbBlock[0]);
+                     (int)keys.size(), kbR, kbG, kbB,
+                     (int)prof, (unsigned)kbModus);
         } else {
             // Not static: the board is running an effect, so what it shows is
             // not this one colour. Saying "das zeigt die Tastatur gerade" here
@@ -2971,8 +3058,8 @@ static void KeyReloadLayout() {
                      L"%d Tasten. Profilfarbe %02X%02X%02X (P%d), aber Modus 0x%02X ist nicht "
                      L"statisch - die Tastatur l\u00E4uft gerade auf einem Effekt, die "
                      L"gezeigten Farben sind die Grundfarbe des Profils.",
-                     (int)keys.size(), kbBlock[5], kbBlock[6], kbBlock[7],
-                     (int)prof, (unsigned)kbBlock[0]);
+                     (int)keys.size(), kbR, kbG, kbB,
+                     (int)prof, (unsigned)kbModus);
         }
         KeySetStatus(msg);
     }
@@ -3378,7 +3465,12 @@ INT_PTR CALLBACK KeyLayoutDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
             g_config.kbCustomMode = (sel > 0 && sel <= KEY_CUSTOM_MODE_COUNT)
                                   ? KEY_CUSTOM_MODE_CANDIDATES[sel - 1]
                                   : (uint8_t)0xFF;
-            SaveSettings();
+            json m = { {"befehl", "tasten_setzen"}, {"modus", nullptr} };
+            if (g_config.kbCustomMode != 0xFF) m["modus"] = g_config.kbCustomMode;
+            if (g_dienstDialog.Frage(m)["ok"] != true) {
+                KeySetStatus(L"Der Dienst hat die Auswahl nicht angenommen.");
+                break;
+            }
             if (g_config.kbCustomMode == 0xFF) {
                 KeySetStatus(L"Kein Custom-Modus gesetzt: \u00DCbernehmen schreibt nur die "
                              L"Farbtabelle und fasst den Profilblock nicht an.");
@@ -3399,25 +3491,29 @@ INT_PTR CALLBACK KeyLayoutDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPa
             KeySetStatus(L"Schreibe Farbtabelle...");
             UpdateWindow(g_keyDlg->hStatus);
 
+            // Der Dienst merkt sich die Farben, auch wenn das Schreiben scheitert: die
+            // Wahl des Menschen ist eine Einstellung und haengt nicht am Geraet.
+            const json antwort = g_dienstDialog.Frage(spiegel::TastenSetzen(g_keyDlg->keys));
             KeyApplyResult res;
-            {
-                std::lock_guard<std::mutex> ioLock(g_geraete.io);
-                hid_init();
-                res = ApplyKeyColorsToDevice(g_keyDlg->keys);
-                hid_exit();
+            const bool angenommen = antwort["ok"] == true;
+            if (angenommen && antwort["geschrieben"].is_object()) {
+                const json& w = antwort["geschrieben"];
+                res.deviceFound    = w.value("geraet", false);
+                res.keysPatched    = w.value("tasten", 0);
+                res.tableVerified  = w.value("bestaetigt", false);
+                res.stableBytes    = w.value("bytes", 0);
+                res.firstBadOffset = w.value("abweichung_bei", -1);
+                res.modeAttempted  = w.value("modus_versucht", false);
+                res.modeVerified   = w.value("modus_bestaetigt", false);
             }
-
-            // The model is persisted regardless of what the hardware did: the
-            // user's colour choices are settings, and losing them because a
-            // write failed would punish them for a device problem.
-            KeyLayoutToZones(g_keyDlg->keys, g_config.keyboardZones);
-            SaveSettings();
 
             // Every clause below is something that was read back. What the
             // keyboard SHOWS is deliberately not claimed - no measurement names
             // the mode byte that renders this table yet (docs section 5 item 5).
             wchar_t msg[640];
-            if (g_state.dryRun) {
+            if (!angenommen) {
+                swprintf(msg, 640, L"Nichts geschrieben: %s.", Weit(antwort.value("text", "keine Antwort")).c_str());
+            } else if (g_state.dryRun) {
                 swprintf(msg, 640, L"[DRY] Kein Write gesendet. Auswahl gespeichert.");
             } else if (!res.deviceFound) {
                 swprintf(msg, 640,
@@ -4018,13 +4114,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // Final sync of all UI elements to the loaded config
         UpdateAllControls();
 
-        // Start centralized apply worker queue
-        StartApplyWorker();
-
-        // Wer beim Beenden ausgeschaltet hatte, will beim Start nicht
-        // geblendet werden.
-        AppendOverrideNotice();
-
         // Das eigene Profil auf den Prozess anwenden.
         ApplyProcessQoS(g_config.powerProfile);
 
@@ -4043,14 +4132,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                          L"(\"Energie\" \u2192 \"Alles zuruecknehmen\").",
                          (unsigned)jr.size());
                 AppendStatus(buf);
-            }
-        }
-        if (!g_skipApplyOnStart) {
-            if (g_config.lightsOff) {
-                AppendStatus(L"Beleuchtung war ausgeschaltet - bleibt aus");
-                std::thread([] { ApplyLightsOff(); }).detach();
-            } else {
-                RequestApplyColors(true);
             }
         }
         LogDebug("WM_CREATE finished");
@@ -4216,6 +4297,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (g_state.autoApply) {
             KillTimer(hWnd, ID_TIMER_DEBOUNCE);
             SetTimer(hWnd, ID_TIMER_DEBOUNCE, APPLY_DEBOUNCE_MS, NULL);
+            g_reglerWartet = true;
         }
         break;
     }
@@ -4343,10 +4425,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_HOTKEY:
         switch (wParam) {
-        case ID_HOTKEY_BLUE: SetPresetColor(0, 34, 255); RequestApplyColors(true); break;
-        case ID_HOTKEY_RED: SetPresetColor(255, 0, 0); RequestApplyColors(true); break;
-        case ID_HOTKEY_GREEN: SetPresetColor(0, 255, 0); RequestApplyColors(true); break;
-        case ID_HOTKEY_WHITE: SetPresetColor(255, 255, 255); RequestApplyColors(true); break;
+        case ID_HOTKEY_BLUE: SetPresetColor(0, 34, 255); break;
+        case ID_HOTKEY_RED: SetPresetColor(255, 0, 0); break;
+        case ID_HOTKEY_GREEN: SetPresetColor(0, 255, 0); break;
+        case ID_HOTKEY_WHITE: SetPresetColor(255, 255, 255); break;
         case ID_HOTKEY_OFF: ToggleLightsOff(); break;
         }
         break;
@@ -4372,6 +4454,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 UpdatePreview();
                 UpdateSliders();
             }
+            if (!g_dienstDa && !g_state.dryRun) RichteDienstEin();
             CommitStateAndApply(true);
         }
         else if (id == ID_EDIT_HEX && code == EN_KILLFOCUS) {
@@ -4419,7 +4502,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Open integrated Channel Settings dialog
             // Dialog commits through SaveSettings() on OK
             ShowChannelSettingsDialog(hWnd);
-            AppendStatus(L"Channel corrections updated");
             CommitStateAndApply(false);
         }
         else if (id == ID_BTN_ASUS_TEST) {
@@ -4437,11 +4519,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             ShowKeyLayoutDialog(hWnd);
         }
         else if (id == ID_BTN_HID_RESET) {
-            // Manual HID reset and re-apply
-            FullHIDReset();
-            Sleep(500);
-            AppendStatus(L"Re-applying colors...");
-            CommitStateAndApply(true);
+            // Geraete zuruecksetzen und alles neu schreiben
+            Beauftrage(Auftrag::Anwenden, false);
         }
         else if (id == ID_BTN_SAVE_PROFILE) {
             wchar_t name[64];
@@ -4483,7 +4562,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             wchar_t exePath[MAX_PATH];
             GetModuleFileNameW(NULL, exePath, MAX_PATH);
             wchar_t cmdLine[MAX_PATH + 64];
-            swprintf(cmdLine, MAX_PATH + 64, L"\"%s\" --no-apply --foreground", exePath);
+            swprintf(cmdLine, MAX_PATH + 64, L"\"%s\"%s --foreground", exePath, g_state.dryRun ? L" --dry-run" : L"");
 
             STARTUPINFOW si = { sizeof(si) };
             si.dwFlags = STARTF_USESHOWWINDOW;
@@ -4491,6 +4570,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             PROCESS_INFORMATION pi;
 
             RemoveTrayIcon();
+            GibEinzelplatzFrei();
             CreateProcessW(NULL, cmdLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
@@ -4506,7 +4586,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             wchar_t exePath[MAX_PATH];
             GetModuleFileNameW(NULL, exePath, MAX_PATH);
             wchar_t cmdLine[MAX_PATH + 64];
-            swprintf(cmdLine, MAX_PATH + 64, L"\"%s\" --no-apply --foreground", exePath);
+            swprintf(cmdLine, MAX_PATH + 64, L"\"%s\"%s --foreground", exePath, g_state.dryRun ? L" --dry-run" : L"");
 
             STARTUPINFOW si = { sizeof(si) };
             si.dwFlags = STARTF_USESHOWWINDOW;
@@ -4514,6 +4594,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             PROCESS_INFORMATION pi;
 
             RemoveTrayIcon();
+            GibEinzelplatzFrei();
             CreateProcessW(NULL, cmdLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
@@ -4525,10 +4606,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             RemoveTrayIcon();
             PostQuitMessage(0);
         }
-        else if (id == ID_TRAY_BLUE) { SetPresetColor(0, 34, 255); RequestApplyColors(true); }
-        else if (id == ID_TRAY_RED) { SetPresetColor(255, 0, 0); RequestApplyColors(true); }
-        else if (id == ID_TRAY_GREEN) { SetPresetColor(0, 255, 0); RequestApplyColors(true); }
-        else if (id == ID_TRAY_WHITE) { SetPresetColor(255, 255, 255); RequestApplyColors(true); }
+        else if (id == ID_TRAY_BLUE) { SetPresetColor(0, 34, 255); }
+        else if (id == ID_TRAY_RED) { SetPresetColor(255, 0, 0); }
+        else if (id == ID_TRAY_GREEN) { SetPresetColor(0, 255, 0); }
+        else if (id == ID_TRAY_WHITE) { SetPresetColor(255, 255, 255); }
         else if (id == ID_TRAY_OFF) { ToggleLightsOff(); }
         else if (id == ID_TRAY_STANDBY) { SystemStandby(); }
         else if (id == ID_TRAY_SHUTDOWN) {
@@ -4589,137 +4670,67 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         ClearStatus();
         return 0;
 
-    case WM_POWERBROADCAST: {
-        // Energiesparmodus betreten. Standby und Ruhezustand melden sich beide
-        // hier - unterscheidbar sind sie an dieser Stelle nicht, und sie muessen
-        // es auch nicht sein: dunkelschalten ist fuer beide richtig.
-        if (wParam == PBT_APMSUSPEND) {
-            const ULONGLONG now  = GetTickCount64();
-            const ULONGLONG last = g_lastSuspendTick.load();
-            if (last && (now - last) < SUSPEND_DEBOUNCE_MS) {
-                LogDebug("[power] PBT_APMSUSPEND doppelt innerhalb der Entprellung - ignoriert");
-                return TRUE;
-            }
-            g_lastSuspendTick = now;
-            g_suspendSeen     = true;
-
-            ClearStatus();
-            AppendStatus(L"Energiesparmodus - Beleuchtung wird ausgeschaltet");
-            // Derselbe Weg wie der Aus-Knopf. Mit Frist statt blockierend: haelt
-            // gerade ein Apply den Geraetemutex, wuerde ein blockierendes Warten
-            // die Nachrichtenschleife anhalten, und Windows gibt einem
-            // PBT_APMSUSPEND nur rund zwei Sekunden.
-            ApplyLightsOff(1200);
+    case WM_APP_STAND: {
+        std::unique_ptr<DienstStand> d((DienstStand*)lParam);
+        bool offen;
+        { std::lock_guard<std::mutex> lock(g_state.applyMutex); offen = g_state.auftrag != Auftrag::Keiner || g_state.auftragLaeuft; }
+        // Wer gerade einstellt, dem zieht niemand den Regler weg. Die Nummer bleibt
+        // dann die alte, und die naechste Nachfrage bringt den Stand noch einmal.
+        if (offen || g_reglerWartet || !IsWindowEnabled(hWnd)) return 0;
+        const bool erster = g_nummer == -1;
+        Lichtstand st = g_state;
+        bool aus = g_config.lightsOff;
+        if (!spiegel::Uebernimm(d->stand, st, aus)) { LogDebug("[dienst] Antwort auf stand nicht lesbar"); return 0; }
+        static_cast<Lichtstand&>(g_state) = st;
+        g_config.lightsOff = aus;
+        if (!spiegel::Uebernimm(d->einstellungen, g_config, g_asusHwConfig)) LogDebug("[dienst] Einstellungen nicht lesbar");
+        g_nummer = d->stand.value("nummer", 0LL);
+        UpdateAllControls();
+        if (erster) {
+            if (aus) AppendStatus(L"Die Beleuchtung ist ausgeschaltet.");
+            AppendOverrideNotice();
+        } else if (!wParam) {
+            AppendStatus(aus ? L"Von einem anderen Programm ausgeschaltet."
+                             : (L"Von einem anderen Programm ge\u00E4ndert: " + Weit(namen::Farbe(st.red, st.green, st.blue))).c_str());
         }
-        // Aufwachen. Der EINZIGE verbliebene Ausloeser des HID-Resets.
-        else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND) {
-            g_suspendSeen = true;   // authoritative: we really were suspended
-            ScheduleResumeReset(hWnd);
-        }
-        // Eine registrierte Energieeinstellung hat sich geaendert.
-        //
-        // Nach pbs->PowerSetting verzweigen, nicht nur nach der Nutzlast: es ist
-        // mehr als eine GUID registriert, und die Nutzlast der einen als
-        // Display-Zustand der anderen zu lesen waere ein Messfehler, den nichts
-        // mehr auffangen kann.
-        else if (wParam == PBT_POWERSETTINGCHANGE) {
-            const POWERBROADCAST_SETTING* pbs = (const POWERBROADCAST_SETTING*)lParam;
-            if (pbs && pbs->DataLength >= 4) {
-                const DWORD value = *((const DWORD*)pbs->Data);
-
-                if (IsEqualGUID(pbs->PowerSetting, kGuidConsoleDisplayState)) {
-                    // Die erste eintreffende Nachricht ist der einzige Beleg
-                    // dafuer, dass die Anmeldung nicht nur angenommen, sondern
-                    // auch bedient wird. Mit der alten, um ein Byte verkuerzten
-                    // GUID kam hier nie etwas an, obwohl die Anmeldung gelang.
-                    static bool s_firstDisplayNotify = true;
-                    if (s_firstDisplayNotify) {
-                        s_firstDisplayNotify = false;
-                        LogDebug("[power] erste Display-Benachrichtigung erhalten "
-                                 "- die GUID stimmt");
-                    }
-                    // Monitor aus/an loest NICHTS mehr aus, es wird nur
-                    // protokolliert. Auf diesem Rechner geht der Monitor alle
-                    // 15 Minuten aus (powercfg: VIDEOIDLE = 900 s), waehrend
-                    // automatischer Standby ganz abgeschaltet ist - Display-an
-                    // war hier also nie ein Aufwachen, sondern der Normalfall.
-                    LogDebug(value == 0 ? "[power] Display aus"
-                           : value == 1 ? "[power] Display an"
-                                        : "[power] Display gedimmt");
-                }
-                else if (IsEqualGUID(pbs->PowerSetting, kGuidSystemAwayMode)) {
-                    LogDebug(value ? "[power] Abwesenheitsmodus betreten"
-                                   : "[power] Abwesenheitsmodus verlassen");
-                }
-            }
-        }
-        return TRUE;
+        return 0;
     }
 
-    // Sperren und Entsperren loesen nichts mehr aus.
-    //
-    // Entsperren war einer von fuenf Wegen zum HID-Reset und der
-    // irrefuehrendste: es feuert Sekunden bis Stunden nach dem eigentlichen
-    // Aufwachen, und genauso nach einer Mittagspause, in der die Maschine
-    // durchgelaufen ist. Was ein Aufwachen ist, sagt PBT_APMRESUME* - und sonst
-    // nichts.
-    case WM_WTSSESSION_CHANGE: {
-        if (wParam == WTS_SESSION_LOCK)        LogDebug("[power] Sitzung gesperrt");
-        else if (wParam == WTS_SESSION_UNLOCK) LogDebug("[power] Sitzung entsperrt");
-        return TRUE;
+    case WM_APP_DIENST:
+        g_dienstDa = wParam != 0;
+        SetzeTitel();
+        if (!wParam) AppendStatus(g_state.dryRun ? L"Kein Probedienst erreichbar (OneClickRGBDienst.exe --dry-run)."
+                                                 : L"Der Dienst ist nicht erreichbar.");
+        return 0;
+
+    case WM_APP_EINRICHTEN: {
+        // Aus dem Tray heraus wird nicht gefragt: dort hat niemand etwas angeklickt.
+        const wchar_t* spaeter = L"Der Dienst ist nicht eingerichtet. APPLY richtet ihn ein.";
+        if (!IsWindowVisible(hWnd)) { AppendStatus(spaeter); return 0; }
+        const int a = MessageBoxW(hWnd,
+            wParam ? L"Der Hintergrunddienst hat eine andere Fassung als dieses Fenster und wird erneuert.\n\nWindows fragt gleich nach Adminrechten."
+                   : L"OneClickRGB richtet einmalig seinen Hintergrunddienst ein. Er h\u00E4lt die Beleuchtung und startet k\u00FCnftig bei der Anmeldung. Dieses Fenster braucht danach keine Adminrechte mehr.\n\nWindows fragt gleich nach Adminrechten.",
+            APP_NAME, MB_OKCANCEL | MB_ICONINFORMATION);
+        if (a == IDOK) RichteDienstEin(); else AppendStatus(spaeter);
+        return 0;
     }
 
-    // Herunterfahren und Abmelden. Bisher gar nicht behandelt: die Beleuchtung
-    // blieb an, waehrend Standby sie dunkel schaltete - dieselbe Maschine, zwei
-    // Ergebnisse. Viele Boards halten die RGB-Schienen in S5 unter Spannung,
-    // also bleibt es sichtbar stehen.
-    case WM_QUERYENDSESSION:
-        // Nicht widersprechen; nur ankuendigen, dass wir gleich aufraeumen.
-        return TRUE;
+    case WM_APP_ZEIGEN:
+        if (g_state.minimizedToTray) RemoveTrayIcon();
+        if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
+        RestoreFromTray();
+        return 0;
 
+    // Standby, Aufwachen und Abmelden behandelt der Dienst. Hier bleibt nur, die
+    // eigenen Einstellungen zu sichern: nach WM_ENDSESSION kommt kein WM_DESTROY.
     case WM_ENDSESSION:
-        if (wParam) {
-            LogDebug("[power] WM_ENDSESSION - Beleuchtung wird ausgeschaltet");
-            ApplyLightsOff(1200);
-        }
+        if (wParam) SaveSettings();
         return 0;
 
     case WM_TIMER:
-        if (wParam == ID_TIMER_RESUME) {
-            KillTimer(hWnd, ID_TIMER_RESUME);
-            g_resetArmed = false;
-
-            // Laeuft schon einer, wird NEU scharfgestellt statt aufzugeben.
-            //
-            // Vorher stand die Ruecknahme von g_suspendSeen VOR diesem Test: der
-            // Suspend war damit verbraucht, der Reset fand aber nicht statt, und
-            // ein neuer war bis zum naechsten echten Standby nicht mehr moeglich.
-            // Die Geraete blieben dunkel oder falsch, bis jemand einen Regler
-            // anfasste.
-            if (g_resetInFlight.load()) {
-                g_resetArmed = true;
-                SetTimer(hWnd, ID_TIMER_RESUME, 3000, NULL);
-                break;
-            }
-
-            // Erst jetzt den Suspend verbrauchen - ab hier laeuft der Reset
-            // wirklich.
-            g_suspendSeen = false;
-            if (g_resetInFlight.exchange(true)) break;
-            ClearStatus();
-            AppendStatus(L"System resumed - resetting RGB...");
-            // Off the UI thread: FullHIDReset() sleeps ~800ms and re-enumerates
-            // the HID stack. Blocking the pump here lets power events pile up
-            // and re-arm this timer over and over.
-            std::thread([] {
-                FullHIDReset();
-                RequestApplyColors(true);
-                g_lastResetTick = GetTickCount64();  // cooldown starts at completion
-                g_resetInFlight = false;
-            }).detach();
-        }
-        else if (wParam == ID_TIMER_DEBOUNCE) {
+        if (wParam == ID_TIMER_DEBOUNCE) {
             KillTimer(hWnd, ID_TIMER_DEBOUNCE);
+            g_reglerWartet = false;
             CommitStateAndApply(true);
         }
        
@@ -4736,11 +4747,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         UnregisterHotKey(hWnd, ID_HOTKEY_WHITE);
         UnregisterHotKey(hWnd, ID_HOTKEY_OFF);
         UnregisterHotKey(hWnd, ID_HOTKEY_TOGGLE);
-        WTSUnRegisterSessionNotification(hWnd);
-        // Die Rueckgabewerte wurden bisher weggeworfen, also konnte sich nichts
-        // abmelden.
-        if (g_hDisplayNotify) { UnregisterPowerSettingNotification(g_hDisplayNotify); g_hDisplayNotify = NULL; }
-        if (g_hSuspendNotify) { UnregisterSuspendResumeNotification(g_hSuspendNotify); g_hSuspendNotify = NULL; }
         RemoveTrayIcon();
         FreeWatermarkImage();
         FreeTrayMenuResources();
@@ -5295,11 +5301,33 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         return 2;
     }
 
-    bool startMinimized = (strstr(lpCmdLine, "--minimized") != nullptr);
-    g_skipApplyOnStart  = (strstr(lpCmdLine, "--no-apply") != nullptr);
-    g_state.dryRun      = (strstr(lpCmdLine, "--dry-run") != nullptr);
-    bool forceForeground = (strstr(lpCmdLine, "--foreground") != nullptr);
-    if (g_state.dryRun) LogDebug("[dry-run] active - no device writes will be sent");
+    const bool startMinimized  = cli::Find(lpCmdLine, "--minimized").present;
+    const bool forceForeground = cli::Find(lpCmdLine, "--foreground").present;
+    g_state.dryRun = cli::Find(lpCmdLine, "--dry-run").present;
+    if (cli::Find(lpCmdLine, "--energie-anwenden").present || cli::Find(lpCmdLine, "--energie-zurueck").present)
+        return EnergieAuftrag(lpCmdLine);
+    if (g_state.dryRun) {
+        g_dienst.Nimm(L"OneClickRGB_Probe");
+        g_dienstDialog.Nimm(L"OneClickRGB_Probe");
+        LogDebug("[dry-run] active - no device writes will be sent");
+    }
+
+    // Ein zweiter Start holt das vorhandene Fenster nach vorn, statt ein weiteres
+    // zu oeffnen. Der Autostart (--minimized) laesst es, wo es ist.
+    if (!g_state.dryRun) SetCurrentDirectoryW(GetAppDataPath().c_str());   // debug.log: unter "Programme" darf niemand schreiben
+    const std::wstring platz = std::wstring(L"Local\\") + Fensterklasse();
+    g_einzelplatz = CreateMutexW(NULL, FALSE, platz.c_str());
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND da = NULL;
+        for (int i = 0; i < 30 && !(da = FindWindowW(Fensterklasse(), NULL)); i++) Sleep(100);
+        if (da && !startMinimized) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(da, &pid);
+            AllowSetForegroundWindow(pid);
+            PostMessageW(da, WM_APP_ZEIGEN, 0, 0);
+        }
+        return 0;
+    }
 
     // Initialize GDI+ for PNG loading
     Gdiplus::GdiplusStartupInput gdiplusStartupInput;
@@ -5311,14 +5339,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
     LogDebug("Settings loaded");
     SyncModernTheme();
     LogDebug("Modern theme synced");
-
-    // Initialize ASUS hardware scan (checks for config changes)
-    InitAsusHardware();
-
-    // Full HID reset on startup to ensure proper device state after boot/restart
-    if (!g_skipApplyOnStart) {
-        FullHIDReset();
-    }
 
     // Init common controls (including tooltips)
     INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_BAR_CLASSES | ICC_STANDARD_CLASSES};
@@ -5334,22 +5354,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
     if (!g_hWndBgBrush)
         g_hWndBgBrush = CreateSolidBrush(g_currentTheme->bgWindowTop);
     wc.hbrBackground = g_hWndBgBrush;
-    wc.lpszClassName = L"OneClickRGBClass";
+    wc.lpszClassName = Fensterklasse();
     wc.hIcon = LoadIcon(hInstance, MAKEINTRESOURCE(101));  // Custom icon from resource
     RegisterClassW(&wc);
 
     // Standard Windows window - fixed size (no resize handles)
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 
-    // Build window title with version, admin status and dry-run indicator
-    // Format: "OneClickRGB v3.5.1 - Complete RGB Control [Admin: ✅]"
-    bool isAdmin = IsRunningAsAdmin();
-    wchar_t titleSuffix[128];
-    swprintf_s(titleSuffix, 128, g_str->windowTitle, isAdmin ? L"\x2705" : L"\x274C");
-    swprintf_s(g_windowTitle, 256, L"%s v%s - %s", APP_NAME, APP_VERSION, titleSuffix);
-    if (g_state.dryRun) {
-        wcscat_s(g_windowTitle, 256, L" [DRY RUN]");
-    }
+    SetzeTitel();
 
     // Calculate window size to get exact client area
     RECT rc = {0, 0, WINDOW_WIDTH, WINDOW_HEIGHT - TITLEBAR_H};  // Subtract custom titlebar height we're not using
@@ -5357,7 +5369,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 
     // Create window with saved position
     LogDebug("Creating Window...");
-    g_state.hWnd = CreateWindowW(L"OneClickRGBClass", g_windowTitle,
+    g_state.hWnd = CreateWindowW(Fensterklasse(), g_windowTitle,
         style,
         g_windowX, g_windowY, rc.right - rc.left, rc.bottom - rc.top,
         NULL, NULL, hInstance, NULL);
@@ -5384,51 +5396,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         return 1;
     }
 
-    // Energiebenachrichtigungen anmelden.
-    //
-    // Hier stand eine von Hand getippte GUID mit SIEBEN statt acht Data4-Bytes -
-    // das 0xc2 fehlte, der Compiler fuellte den achten mit 0 auf.
-    //
-    // Wichtig fuer jeden, der das nachprueft: die Anmeldung GELINGT damit
-    // trotzdem. RegisterPowerSettingNotification prueft die GUID nicht und gibt
-    // ein gueltiges Handle zurueck. Nur ankommen tut nie etwas. A/B gemessen
-    // auf diesem Rechner, je 2 s Nachrichten gepumpt:
-    //
-    //     alte GUID (0xc2 fehlt) -> Anmeldung gelungen, 0 Benachrichtigungen
-    //     korrekte GUID          -> Anmeldung gelungen, 1 Benachrichtigung
-    //
-    // Der PBT_POWERSETTINGCHANGE-Zweig war also toter Code, aber nicht wegen
-    // einer fehlgeschlagenen Anmeldung - dieser Erklaerungsversuch war falsch.
-    // Deshalb sagt die Statuszeile unten "angemeldet" und nicht "OK": ein
-    // Handle ist keine Zustellung. Belegt ist die Zustellung erst, wenn
-    // tatsaechlich eine Nachricht eintrifft - und genau das protokolliert der
-    // Zweig beim ersten Mal.
-    g_hDisplayNotify = RegisterPowerSettingNotification(
-        g_state.hWnd, &kGuidConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
-    g_hSuspendNotify = RegisterSuspendResumeNotification(
-        g_state.hWnd, DEVICE_NOTIFY_WINDOW_HANDLE);
-
-    const BOOL wtsOk = WTSRegisterSessionNotification(g_state.hWnd, NOTIFY_FOR_THIS_SESSION);
-
-    {
-        // "angemeldet", nicht "OK": das Handle beweist nur, dass Windows die
-        // Anmeldung entgegengenommen hat, nicht dass je eine Nachricht kommt.
-        wchar_t line[256];
-        swprintf(line, 256,
-                 L"Energie-Benachrichtigungen angemeldet: Display %s, Suspend/Resume %s, Sitzung %s",
-                 g_hDisplayNotify ? L"ja" : L"NEIN",
-                 g_hSuspendNotify ? L"ja" : L"NEIN",
-                 wtsOk            ? L"ja" : L"NEIN");
-        AppendStatus(line);
-
-        char dbg[224];
-        snprintf(dbg, sizeof(dbg),
-                 "[power] register display=%s suspend=%s session=%s",
-                 g_hDisplayNotify ? "ok" : "FAILED",
-                 g_hSuspendNotify ? "ok" : "FAILED",
-                 wtsOk            ? "ok" : "FAILED");
-        LogDebug(dbg);
-    }
+    // Laeuft dieses Fenster ausnahmsweise mit Adminrechten, duerfte ein zweiter
+    // Start ohne sie sonst nicht anklopfen.
+    ChangeWindowMessageFilterEx(g_state.hWnd, WM_APP_ZEIGEN, MSGFLT_ALLOW, NULL);
+    // Erst jetzt: er schickt seine Nachrichten an g_state.hWnd.
+    StartApplyWorker();
 
     if (startMinimized) {
         MinimizeToTray();

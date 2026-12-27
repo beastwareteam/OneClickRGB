@@ -81,4 +81,5 @@ private:
     std::mutex              zeilenM_;
     std::deque<std::string> zeilen_;
     unsigned long long      zeilenBis_ = 0, zeilenAb_ = 1;
+    bool                    zeilenHalten_ = false;   // die Zeilen eines Resets gehoeren zur folgenden Anwendung
 };

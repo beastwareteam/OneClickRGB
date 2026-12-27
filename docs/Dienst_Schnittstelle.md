@@ -70,7 +70,7 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 | `fehler` | Gerät fehlt oder antwortet nicht |
 | `nicht_gewaehlt` | in `an` abgeschaltet |
 | `trocken` | der Dienst läuft mit `--dry-run` |
-| `unbekannt` | noch nichts angewendet |
+| `unbekannt` | noch nichts angewendet, oder ein Kanal wurde nur gemerkt; das nächste `setzen` schreibt neu |
 
 `angewendet: false` heißt: Es war nichts zu tun, oder die Beleuchtung ist ausgeschaltet. `offen: true` heißt: Eine
 Anwendung läuft noch. `nummer` steigt mit jeder Änderung: ist sie gleich geblieben, hat niemand etwas verstellt.
@@ -79,6 +79,33 @@ Anwendung läuft noch. `nummer` steigt mit jeder Änderung: ist sie gleich gebli
 
 `{"v":1,"ok":false,"fehler":"…","text":"…"}` mit `kein_json`, `fassung`, `unbekannter_befehl`, `unbekanntes_feld`,
 `ungueltig`, `nichts_zurueck`, `beschaeftigt`, `nicht_erreichbar`, `zu_oft`, `zu_gross` oder `intern`.
+
+`nicht_erreichbar` kommt nicht vom Dienst, sondern vom Fenster selbst: Es hat keine Antwort bekommen.
+
+## Einrichten und Entfernen
+
+Das Fenster richtet den Dienst beim ersten APPLY ein; Windows fragt dabei einmal nach Adminrechten. Von Hand, in einer
+Konsole mit Adminrechten:
+
+    OneClickRGBDienst.exe --einrichten [--fuer=<SID>]
+    OneClickRGBDienst.exe --entfernen
+
+`--einrichten` kopiert den Dienst nach `%ProgramFiles%\OneClickRGB`, legt die Aufgabe „OneClickRGB Dienst“ an (startet bei
+der Anmeldung mit Adminrechten) und startet sie. Eine Aufgabe „OneClickRGB Autostart“ älterer Fassungen wird angehalten,
+nicht gelöscht; `--entfernen` schaltet sie wieder ein. `--fuer` nennt das Konto, wenn die Adminrechte von einem anderen
+kommen. Mit `--dry-run` geschieht dasselbe unter eigenem Namen und in einem Ordner unter `%TEMP%`.
+
+| Rückgabe | Bedeutung |
+|---|---|
+| 0 | fertig, oder der Dienst wurde beendet |
+| 1 | die Pipe ist vergeben |
+| 3 | ein Dienst oder eine Messung läuft schon |
+| 4 | ein älteres OneClickRGB läuft und würde dazwischenschreiben |
+| 10 | kein gültiges Benutzerkonto |
+| 11 | Kopieren gescheitert |
+| 12 | die Aufgabe ließ sich nicht anlegen oder löschen |
+| 13 | der laufende Dienst beendet sich nicht |
+| 14 | keine Adminrechte |
 
 ## Was der Dienst bewusst nicht kann
 

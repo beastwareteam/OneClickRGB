@@ -210,6 +210,10 @@ static void Kanaele() {
     Writes(); NeuZaehlen();
     r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"an\":false,\"zeigen\":false");
     CHECK(r["kanal"]["an"] == false); CHECK(r["kanal"]["farbe"] == "#0A0B0C"); CHECK(r["gesendet"] == false); CHECK(Writes() == 0);
+    // Nur gemerkt ist nicht gezeigt: das naechste setzen holt es nach, genau einmal.
+    r = Tu(s, "\"befehl\":\"stand\""); CHECK(r["ergebnis"]["aura"] == "unbekannt");
+    r = Tu(s, "\"befehl\":\"setzen\""); CHECK(r["angewendet"] == true); CHECK(r["ergebnis"]["aura"] == "gesendet"); CHECK(Writes() > 0);
+    CHECK(Tu(s, "\"befehl\":\"setzen\"")["angewendet"] == false);
     r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"an\":true,\"farbe\":null");
     CHECK(r["kanal"]["farbe"].is_null());
 
@@ -296,6 +300,11 @@ static void MeldungenUndNummer() {
     r = Tu(s, "\"befehl\":\"meldungen\",\"seit\":" + std::to_string(bis));
     CHECK(!r["zeilen"].empty()); CHECK(r["ab"].get<unsigned long long>() > bis);
     CHECK(Fehler(Tu(s, "\"befehl\":\"meldungen\",\"seit\":-1"), "ungueltig"));
+    // Was das Zuruecksetzen meldet, bleibt mit der folgenden Anwendung lesbar.
+    Tu(s, "\"befehl\":\"anwenden\""); const std::string z = Tu(s, "\"befehl\":\"meldungen\"")["zeilen"].dump();
+    CHECK(z.find("Resetting all") != std::string::npos); CHECK(z.find("Applying") != std::string::npos);
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102032\"");
+    CHECK(Tu(s, "\"befehl\":\"meldungen\"")["zeilen"].dump().find("Resetting all") == std::string::npos);
     // Der Speicher dafuer ist begrenzt.
     Steuerung::Optionen o = Optionen(0, true); o.zeilen = 5;
     Steuerung k(o); k.Start(); Tu(k, "\"befehl\":\"anwenden\"");

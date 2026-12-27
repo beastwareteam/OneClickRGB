@@ -30,6 +30,8 @@ set SRC=%WURZEL%\src
 if defined AUFZ_SRC set SRC=%AUFZ_SRC%
 set ZIEL=%AUS%\ist.aufz
 set KERN=
+REM v3.6.0 war eine Datei. Heute stehen die Schreibwege in src\kern.
+set QUELLE=%HIER:\=/%huellen.h
 if /i "%~1"=="referenz" (
     if exist "%AUS%\v360" rmdir /s /q "%AUS%\v360"
     mkdir "%AUS%\v360"
@@ -37,6 +39,7 @@ if /i "%~1"=="referenz" (
     "%SystemRoot%\System32\tar.exe" -xf "%AUS%\v360.tar" -C "%AUS%\v360" || exit /b 2
     set SRC=%AUS%\v360\src
     set ZIEL=%HIER%v3.6.0.soll
+    set QUELLE=!SRC:\=/!/oneclick_rgb_complete.cpp
 ) else (
     for %%F in ("%SRC%\kern\*.cpp") do set KERN=!KERN! "%%~fF"
 )
@@ -45,7 +48,7 @@ copy /y "%WURZEL%\dependencies\PawnIO\modules\SmbusI801.bin" "%AUS%\" >nul
 pushd "%AUS%"
 del /q *.obj faelle.exe >nul 2>&1
 cl.exe /nologo /MP /EHsc /std:c++17 /Od /MD /W3 /DUNICODE /D_UNICODE /FI"%HIER%ebene.h" ^
-  /DQUELLE="\"%SRC:\=/%/oneclick_rgb_complete.cpp\"" ^
+  /DQUELLE="\"%QUELLE%\"" ^
   /I"%HIER%." /I"%SRC%" /I"%WURZEL%\dependencies\hidapi" /I"%WURZEL%\dependencies" ^
   "%HIER%faelle.cpp" "%HIER%ebene.cpp" %KERN% /Fe"faelle.exe" ^
   /link /SUBSYSTEM:CONSOLE shell32.lib advapi32.lib setupapi.lib comctl32.lib comdlg32.lib user32.lib gdi32.lib ole32.lib > bau.log 2>&1

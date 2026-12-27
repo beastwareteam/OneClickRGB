@@ -1,4 +1,5 @@
 #include "dienst/pipe.h"
+#include "dienst/aufgabe.h"
 #include <sddl.h>
 #include <memory>
 
@@ -7,20 +8,6 @@ namespace {
 const int   INSTANZEN   = 8;
 const DWORD LEERLAUF_MS = 30000;   // ein stummer Kunde haelt keinen Platz besetzt
 const DWORD SCHREIB_MS  = 5000;
-
-std::wstring EigeneSid() {
-    std::wstring sid;
-    HANDLE t = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return sid;
-    BYTE puffer[256]; DWORD n = 0; LPWSTR s = nullptr;
-    if (GetTokenInformation(t, TokenUser, puffer, sizeof(puffer), &n) &&
-        ConvertSidToStringSidW(((TOKEN_USER*)puffer)->User.Sid, &s)) {
-        sid = s;
-        LocalFree(s);
-    }
-    CloseHandle(t);
-    return sid;
-}
 
 // Wartet auf das Ende einer Pipe-Operation. false bei Frist, Dienstende oder Fehler;
 // die Operation ist dann abgebrochen UND abgeschlossen, ihr Puffer also wieder frei.
@@ -53,7 +40,7 @@ HANDLE Pipe::Instanz(bool erste) {
 bool Pipe::Oeffne(const std::wstring& name, Antwort antwort) {
     name_ = L"\\\\.\\pipe\\" + name;
     antwort_ = std::move(antwort);
-    const std::wstring sid = EigeneSid();
+    const std::wstring sid = aufgabe::EigeneSid();
     if (sid.empty()) return false;
     // Benutzer: lesen und schreiben, aber NICHT 0x4 (FILE_CREATE_PIPE_INSTANCE).
     // GENERIC_WRITE enthielte es, und ein Programm ohne Adminrechte koennte sich

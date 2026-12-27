@@ -120,7 +120,9 @@ REM ole32.lib: COM fuer die Audio-Sonde (CoCreateInstance/CoTaskMemFree/
 REM PropVariantClear in src/audio_probe.h). Die KS-Subformat-GUIDs werden dort
 REM aus dem dokumentierten Bildungsgesetz gebaut, damit ksuser.lib nicht noetig ist.
 set LIBS=shell32.lib advapi32.lib setupapi.lib comctl32.lib comdlg32.lib user32.lib gdi32.lib ole32.lib
-set LIBS=%LIBS% "%DEP_DIR%\hidapi\hidapi.lib"
+REM Nur fuer Dienst und Messwerkzeug. Das Fenster wird ohne Geraetekern und ohne
+REM hidapi gebunden: es kann kein Geraet ansprechen, auch nicht aus Versehen.
+set HIDLIB="%DEP_DIR%\hidapi\hidapi.lib"
 
 REM Resource file (icon)
 set RES_FILE=
@@ -160,11 +162,11 @@ for %%F in ("%SRC_DIR%\kern\*.cpp") do set KERN=!KERN! "%BUILD_DIR%\%%~nF.obj"
 set BAUFEHLER=0
 cl.exe /c /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\mess\oneclick_rgb_mess.cpp" "%SRC_DIR%\dienst\*.cpp" "%SRC_DIR%\kern\*.cpp" /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb"
 if errorlevel 1 set BAUFEHLER=1
-if %BAUFEHLER%==0 link.exe /nologo /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_complete.obj" %KERN% %RES_FILE% %LIBS%
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_complete.obj" "%BUILD_DIR%\kunde.obj" "%BUILD_DIR%\aufgabe.obj" %RES_FILE% %LIBS%
 if errorlevel 1 set BAUFEHLER=1
-if %BAUFEHLER%==0 link.exe /nologo /OUT:"%MESS%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_mess.obj" %KERN% "%BUILD_DIR%\OneClickRGBMess.res" %LIBS%
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%MESS%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_mess.obj" %KERN% "%BUILD_DIR%\OneClickRGBMess.res" %LIBS% %HIDLIB%
 if errorlevel 1 set BAUFEHLER=1
-if %BAUFEHLER%==0 link.exe /nologo /OUT:"%DIENST%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_dienst.obj" "%BUILD_DIR%\steuerung.obj" "%BUILD_DIR%\pipe.obj" %KERN% "%BUILD_DIR%\OneClickRGBDienst.res" %LIBS%
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%DIENST%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_dienst.obj" "%BUILD_DIR%\steuerung.obj" "%BUILD_DIR%\pipe.obj" "%BUILD_DIR%\kunde.obj" "%BUILD_DIR%\aufgabe.obj" %KERN% "%BUILD_DIR%\OneClickRGBDienst.res" %LIBS% %HIDLIB%
 if errorlevel 1 set BAUFEHLER=1
 
 if %BAUFEHLER%==1 (

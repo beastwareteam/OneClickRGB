@@ -16,13 +16,11 @@
 // Icon-Metriken des Systems bestimmt, sondern beim Zeichnen gewaehlt.
 200 RCDATA "watermark.png"
 
-// Application manifest. Ohne diesen Eintrag landet OneClickRGB.manifest nicht
-// im EXE: der Linker wird nicht mit /MANIFESTINPUT aufgerufen, also fehlt das
-// angeforderte requireAdministrator. Die App startet dann unprivilegiert und
-// die G.Skill-RAM-Steuerung (SMBus ueber PawnIO) scheitert stillschweigend -
-// der RAM bleibt dunkel, waehrend alle anderen Geraete leuchten.
+// Ohne diesen Eintrag landet das Manifest nicht im EXE: der Linker wird nicht mit
+// /MANIFESTINPUT aufgerufen. Das Fenster laeuft ohne Adminrechte; die braucht nur
+// der Dienst (OneClickRGB.manifest), denn der RAM haengt am SMBus-Treiber.
 // 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID (fuer eine EXE).
-1 RT_MANIFEST "OneClickRGB.manifest"
+1 RT_MANIFEST "OneClickRGBFenster.manifest"
 
 // Version Info
 VS_VERSION_INFO VERSIONINFO

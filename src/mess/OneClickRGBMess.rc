@@ -4,7 +4,7 @@
 
 101 ICON "OneClickRGB.ico"
 
-// Dasselbe Manifest wie das Fenster: ohne Adminrechte bleibt der RAM stumm.
+// Verlangt Adminrechte: ohne sie bleibt der RAM stumm.
 1 RT_MANIFEST "OneClickRGB.manifest"
 
 // Version Info

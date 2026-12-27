@@ -2,11 +2,13 @@
 #
 #   pruefe_kern.ps1            prueft src\
 #   pruefe_kern.ps1 -Wurzel    andere Quelle, fuer Gegenproben
+#   pruefe_kern.ps1 -Ordner    dazu die fertigen Programme dort
 #
 # 1. src\kern kennt weder Fenster noch den globalen Zustand der Oberflaeche.
 # 2. Ausserhalb spricht nur das Messwerkzeug (src\mess) selbst mit der Hardware.
+# 3. Das fertige Fenster kann es gar nicht: keine hidapi, kein PawnIO, keine Adminrechte.
 [CmdletBinding()]
-param([string]$Wurzel = "")
+param([string]$Wurzel = "", [string]$Ordner = "")
 $ErrorActionPreference = 'Stop'
 if (-not $Wurzel) { $Wurzel = Split-Path -Parent $PSScriptRoot }
 $src = Join-Path $Wurzel 'src'
@@ -24,6 +26,16 @@ foreach ($f in Get-ChildItem $src -File -Recurse | Where-Object { $_.Extension -
     $t = @(Select-String -LiteralPath $f.FullName -CaseSensitive -Pattern $zugriff)
     if ($t.Count -eq 0) { continue }
     $fehler += "$($f.Name):$($t[0].LineNumber) spricht am Kern vorbei mit der Hardware"
+}
+
+if ($Ordner) {
+    # Der Dienst ist die Gegenprobe: bei ihm muss die Suche fuendig werden.
+    foreach ($p in @{ n = 'OneClickRGB.exe'; hw = $false }, @{ n = 'OneClickRGBDienst.exe'; hw = $true }) {
+        $t = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $Ordner $p.n)))
+        foreach ($s in 'hidapi.dll', 'pawnio_execute', 'requireAdministrator') {
+            if ($t.Contains($s) -ne $p.hw) { $fehler += "$($p.n): '$s' $(if ($p.hw) { 'fehlt' } else { 'gehoert nicht hinein' })" }
+        }
+    }
 }
 
 if ($fehler) { $fehler | ForEach-Object { Write-Host "FEHLER  $_" }; exit 1 }

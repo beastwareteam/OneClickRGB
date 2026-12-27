@@ -1,0 +1,118 @@
+# Das fertige Fenster gegen einen Probedienst, beide mit --dry-run und unsichtbar.
+#
+# Das Fenster startet mit der Vertrauensstufe eines normalen Programms. Dass sein
+# Manifest keine Adminrechte verlangt, prueft pruefe_kern.ps1. Geklickt wird mit
+# Nachrichten an die Bedienelemente; Maus und Fokus bleiben unberuehrt.
+[CmdletBinding()] param([string]$Ordner = '')
+$ErrorActionPreference = 'Stop'
+$wurzel = Split-Path -Parent $PSScriptRoot
+if (-not $Ordner) { $Ordner = Join-Path $wurzel 'ausgabe' }
+$Ordner = (Resolve-Path $Ordner).Path
+$fenster = Join-Path $Ordner 'OneClickRGB.exe'; $dienst = Join-Path $Ordner 'OneClickRGBDienst.exe'
+$ruf = Join-Path $wurzel 'tools\dienst_ruf.ps1'
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Write-Host 'FEHLER  Fenster: UEBERSPRUNGEN, dafuer braucht es eine Konsole mit Adminrechten'; exit 1 }
+. (Join-Path $PSScriptRoot 'abgesenkt.ps1')
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class F {
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string k, string t);
+    [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr e, IntPtr n, string k, string t);
+    [DllImport("user32")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr Hole(IntPtr h, uint m, IntPtr w, StringBuilder s);
+    [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int n);
+    [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] public static extern bool SetWindowPos(IntPtr h, IntPtr n, int x, int y, int b, int c, uint f);
+    public static string Text(IntPtr h) { var s = new StringBuilder(32768); Hole(h, 13, (IntPtr)s.Capacity, s); return s.ToString(); }
+}
+'@
+$script:n = 0; $script:rot = 0
+function Pruefe($name, [bool]$gut, $dazu = '') { $script:n++; if ($gut) { Write-Host "  OK   $name" } else { $script:rot++; Write-Host "  FEHLER $name  $dazu" } }
+function Bis([scriptblock]$b, $ms = 6000) { $u = [Diagnostics.Stopwatch]::StartNew(); while ($u.ElapsedMilliseconds -lt $ms) { if (& $b) { return $true }; Start-Sleep -Milliseconds 60 }; return $false }
+function Dienst([string]$felder) { (& $ruf -Pipe OneClickRGB_Probe -Roh "{`"v`":1,$felder}") | ConvertFrom-Json }
+function Stand { Dienst '"befehl":"stand"' }
+function Klick($id, $code = 0) { $null = [F]::PostMessageW($script:h, 0x111, [IntPtr]($id + $code * 65536), [IntPtr]::Zero) }
+function Hex { [F]::Text([F]::GetDlgItem($script:h, 1003)) }
+function Regler($id, $wert) { $s = [F]::GetDlgItem($script:h, $id); $null = [F]::SendMessageW($s, 0x405, [IntPtr]1, [IntPtr]$wert); $null = [F]::PostMessageW($script:h, 0x114, [IntPtr]4, $s) }
+function StarteDienst { Start-Process $dienst '--dry-run' -WorkingDirectory $ort -PassThru }
+
+$ort = Join-Path ([IO.Path]::GetTempPath()) ('ocrgb_fenster_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $ort | Out-Null
+$daten = Join-Path $env:APPDATA 'OneClickRGB'
+function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Get-FileHash $p).Hash } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').OneClickRGB)" -join '|' }
+$vorher = Spur; $vorn = [F]::GetForegroundWindow()
+$d = StarteDienst; $f = $null
+try {
+    $f = Get-Process -Id ([Abgesenkt]::Starte("`"$fenster`" --dry-run --minimized", 8192, $ort))
+    $da = Bis { $script:h = [F]::FindWindowW('OneClickRGBFenster_Probe', [NullString]::Value); $script:h -ne [IntPtr]::Zero }
+    Pruefe 'startet ohne Adminrechte' ($da -and -not $f.HasExited)
+    if (-not $da) { throw 'das Fenster kam nicht' }
+    $gruen = [string][char]0x2705
+    Pruefe 'findet den Dienst' (Bis { [F]::Text($h).Contains($gruen) }) ([F]::Text($h))
+    Pruefe 'bleibt unsichtbar' (-not [F]::IsWindowVisible($h))
+
+    Klick 1101; Pruefe 'Rot kommt beim Dienst an' (Bis { (Stand).farbe -eq '#FF0000' })
+    Regler 1007 2; Pruefe 'Helligkeitsregler kommt an' (Bis { (Stand).helligkeit -eq 2 })
+    Klick 1105; Pruefe 'Aus schaltet aus' (Bis { (Stand).aus })
+    Klick 1105; Pruefe 'noch einmal stellt wieder her' (Bis { $s = Stand; -not $s.aus -and $s.farbe -eq '#FF0000' })
+
+    Start-Sleep -Milliseconds 1300   # die eigene Antwort muss durch sein
+    $null = Dienst '"befehl":"setzen","farbe":"#123456","tastatur":"rainbow"'
+    Pruefe 'fremde Aenderung erscheint im Fenster' (Bis { (Hex) -eq '#123456' }) (Hex)
+    Pruefe 'auch der Effekt' ([int][F]::SendMessageW([F]::GetDlgItem($h, 1020), 0x147, [IntPtr]::Zero, [IntPtr]::Zero) -eq 9)
+
+    $null = Dienst '"befehl":"aus"'; $null = Bis { [F]::Text([F]::GetDlgItem($h, 0)) -or $true } 1500; Start-Sleep -Milliseconds 1300
+    Klick 1003 0x200; Start-Sleep -Milliseconds 700
+    Pruefe 'ein verlassenes Farbfeld schaltet nichts ein' ((Stand).aus)
+    Klick 1105; Pruefe 'Aus-Knopf schaltet nach fremdem Aus wieder ein' (Bis { $s = Stand; -not $s.aus -and $s.farbe -eq '#123456' })
+
+    Start-Sleep -Milliseconds 1200
+    Regler 1004 200; Klick 1105
+    Pruefe 'Aus direkt nach dem Regler' (Bis { $s = Stand; $s.aus -and $s.farbe -eq '#C83456' }) ((Stand) | ConvertTo-Json -Compress)
+    Start-Sleep -Milliseconds 700; Pruefe 'und es bleibt aus' ((Stand).aus)
+    Klick 1105; $null = Bis { -not (Stand).aus }
+
+    $ab = (Dienst '"befehl":"meldungen"').bis
+    Klick 1112; Pruefe 'Geraete zuruecksetzen kommt an' (Bis { (Dienst "`"befehl`":`"meldungen`",`"seit`":$ab").zeilen -match 'Reset' })
+
+    $z = Start-Process $fenster '--dry-run --minimized' -WorkingDirectory $ort -PassThru
+    Pruefe 'zweiter Start endet von selbst' ($z.WaitForExit(5000) -and $z.ExitCode -eq 0)
+    Pruefe 'und holt aus dem Autostart nichts hervor' (-not [F]::IsWindowVisible($h))
+    $null = [F]::SetWindowPos($h, [IntPtr]::Zero, -9000, -9000, 0, 0, 0x15)
+    $z = Start-Process $fenster '--dry-run' -WorkingDirectory $ort -PassThru
+    Pruefe 'zweiter Start holt das erste hervor' ((Bis { [F]::IsWindowVisible($h) }) -and $z.WaitForExit(5000))
+    Pruefe 'es bleibt bei einem Fenster' ([F]::FindWindowExW([IntPtr]::Zero, $h, 'OneClickRGBFenster_Probe', [NullString]::Value) -eq [IntPtr]::Zero)
+    $null = [F]::ShowWindow($h, 0)
+
+    $null = Dienst '"befehl":"beenden"'; $null = $d.WaitForExit(5000)
+    Pruefe 'merkt, dass der Dienst fehlt' (Bis { -not [F]::Text($h).Contains($gruen) })
+    Klick 1101; Start-Sleep -Milliseconds 2500   # lang genug fuer vergebliche Versuche; nicht Blau, damit startet der Dienst
+    $d = StarteDienst
+    Pruefe 'der Wunsch wartet auf den Dienst' (Bis { (Stand).farbe -eq '#FF0000' } 9000)
+
+    $u = [Diagnostics.Stopwatch]::StartNew(); Klick 3000
+    Pruefe 'Beenden dauert keine Ewigkeit' ($f.WaitForExit(4000)) $u.ElapsedMilliseconds
+    Pruefe 'das Licht bleibt dabei, wie es ist' ((Stand).farbe -eq '#FF0000' -and -not (Stand).aus)
+
+    # Der Schritt mit Adminrechten: nur fuer dasselbe Konto, im Probelauf ohne Wirkung.
+    $e = Join-Path $daten 'energie_ergebnis.txt'; $gab = Test-Path $e
+    $z = Start-Process $fenster '--dry-run --energie-anwenden --fuer=S-1-5-21-1-2-3-4' -WorkingDirectory $ort -PassThru -Wait
+    Pruefe 'Energieschritt fuer ein anderes Konto wird abgelehnt' ($z.ExitCode -eq 5 -and ($gab -or -not (Test-Path $e)))
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $z = Start-Process $fenster "--dry-run --energie-zurueck --fuer=$sid" -WorkingDirectory $ort -PassThru -Wait
+    Pruefe 'Energieschritt meldet sein Ergebnis' ($z.ExitCode -eq 0 -and [IO.File]::ReadAllText($e) -like '`[DRY`]*')
+    if (-not $gab) { Remove-Item $e -Force -ErrorAction SilentlyContinue }
+
+    Pruefe 'Einstellungen und Autostart unveraendert' ((Spur) -eq $vorher)
+    Pruefe 'niemandem den Fokus genommen' ([F]::GetForegroundWindow() -ne $h)
+} finally {
+    if ($f -and -not $f.HasExited) { $f.Kill() }
+    if (-not $d.HasExited) { $d.Kill() }
+    Start-Sleep -Milliseconds 300
+    Remove-Item $ort -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host ("{0} Fenster: {1} Pruefungen, {2} falsch" -f $(if ($rot) { 'FEHLER ' } else { 'OK     ' }), $n, $rot)
+exit [int]($rot -gt 0)

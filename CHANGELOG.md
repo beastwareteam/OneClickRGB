@@ -8,18 +8,25 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 ### Neu
 
 - `OneClickRGBDienst.exe`: hält die Beleuchtung ohne Fenster und nimmt Anfragen anderer Programme an
-  (`docs/Dienst_Schnittstelle.md`). Das Fenster nutzt ihn noch nicht.
+  (`docs/Dienst_Schnittstelle.md`). Beim ersten APPLY richtet das Fenster ihn ein.
+- Ändert ein anderes Programm die Beleuchtung, zeigt das Fenster es an.
 - Byte-Aufzeichnung (`tests\aufzeichnung`): vergleicht, was bei den Geräten ankommt, mit Version 3.6.0.
 - Die Versionsnummer steht nur noch in `src/version.h`.
 
 ### Geändert
 
+- Das Fenster läuft ohne Adminrechte und spricht nur noch mit dem Dienst. Es schreibt selbst auf kein Gerät.
+- Schließt man das Fenster, bleibt die Beleuchtung bestehen; Standby und Aufwachen übernimmt der Dienst.
+- Fensterlage, Thema, Sprache und Energiemanager stehen in `fenster.json`, der Lichtstand weiter in `config.json`.
+- Der Energiemanager fragt erst beim Anwenden oder Zurücknehmen nach Adminrechten.
+- Ein zweiter Start holt das laufende Fenster nach vorn.
 - Die Schreibwege zu den Geräten liegen als eigener Kern in `src/kern`, ohne Fenster und ohne globalen Zustand.
 - Alle Mess- und Testschalter liegen in einem eigenen Programm, `OneClickRGBMess.exe`. Das Fenster weist sie ab.
 
 ### Behoben
 
 - Die Einstellungen werden erst fertig geschrieben und dann ausgetauscht; ein Abbruch hinterlässt keine halbe Datei.
+- `dryrun.bat` beendet kein laufendes OneClickRGB mehr.
 - `build_native.bat` sperrte mit einem vererbbaren Nur-Lesen-Recht den eigenen nächsten Bau.
 
 ## [3.6.0] - 2026-08-31

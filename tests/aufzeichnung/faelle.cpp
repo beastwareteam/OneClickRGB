@@ -1,6 +1,6 @@
 // Byte-Aufzeichnung: was kommt bei den Geraeten an?
 //
-// Bindet die ganze Anwendung ein (QUELLE, Vorgabe die aktuelle Fassung) und
+// Bindet QUELLE ein (v3.6.0: die ganze Anwendung, heute: huellen.h ueber dem Kern) und
 // ruft ihre oeffentlichen Geraetewege gegen nachgebaute Geraete auf. Die
 // Referenz stammt aus Marke v3.6.0. Aendert ein Umbau ein Byte, eine Pause oder
 // die Reihenfolge, unterscheiden sich die Dateien.

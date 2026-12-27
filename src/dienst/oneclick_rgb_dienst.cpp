@@ -7,13 +7,20 @@
  *   --dry-run   nichts geht an Geraete, nichts wird gespeichert; eigene Pipe
  *               "OneClickRGB_Probe", damit er neben einem echten Dienst laeuft
  *
+ *   --einrichten [--fuer=<SID>]   kopiert sich nach "Programme", legt die geplante
+ *               Aufgabe an und startet sie; --entfernen macht das rueckgaengig.
+ *               Beides braucht Adminrechte. Mit --dry-run unter eigenem Namen
+ *               und in einem Probeordner
+ *
  * Rueckgabe: 0 beendet, 1 Pipe nicht moeglich, 3 Dienst oder Messung laeuft
- * schon, 4 ein aelteres OneClickRGB laeuft und wuerde dazwischenschreiben.
+ * schon, 4 ein aelteres OneClickRGB laeuft und wuerde dazwischenschreiben;
+ * ab 10 Einrichtung gescheitert (aufgabe.h).
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "dienst/aufgabe.h"
 #include "dienst/pipe.h"
 #include "dienst/steuerung.h"
 #include "cli_args.h"
@@ -67,6 +74,13 @@ static LRESULT CALLBACK Nachricht(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     const bool trocken = cli::Find(lpCmdLine, "--dry-run").present;
+    const bool einrichten = cli::Find(lpCmdLine, "--einrichten").present;
+    if (einrichten || cli::Find(lpCmdLine, "--entfernen").present) {
+        const aufgabe::Ort ort = trocken ? aufgabe::Probe() : aufgabe::Echt();
+        if (!einrichten) return aufgabe::Entferne(ort);
+        const cli::Flag fuer = cli::Find(lpCmdLine, "--fuer");
+        return aufgabe::Richte(ort, fuer.hasValue ? std::wstring(fuer.value.begin(), fuer.value.end()) : aufgabe::EigeneSid());
+    }
     if (!trocken) {
         // Als Aufgabe gestartet waere das Arbeitsverzeichnis System32.
         SetCurrentDirectoryW(GetAppDataPath().c_str());

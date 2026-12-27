@@ -9,35 +9,7 @@ if (-not $Exe) { $Exe = Join-Path $wurzel 'ausgabe\OneClickRGBDienst.exe' }
 $ruf = Join-Path $wurzel 'tools\dienst_ruf.ps1'
 $ort = Join-Path ([IO.Path]::GetTempPath()) ('ocrgb_pipe_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $ort | Out-Null
-# Startet ein Programm mit abgesenktem Benutzerausweis: Administratoren nur noch
-# zum Ablehnen, Vertrauensstufe wie angegeben.
-$abgesenkt = @'
-using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text;
-public static class Abgesenkt {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string a, desktop, c; public int x, y, w, h, cx, cy, f, flags; public short show, r; public IntPtr r2, i, o, e; }
-    [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr p, t; public int pid, tid; }
-    [StructLayout(LayoutKind.Sequential)] struct Label { public IntPtr sid; public int attr; }
-    [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
-    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
-    [DllImport("advapi32", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
-    [DllImport("advapi32", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, int a, IntPtr b, int c, IntPtr d, int e, IntPtr g, out IntPtr n);
-    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string s, out IntPtr sid);
-    [DllImport("advapi32")] static extern int GetLengthSid(IntPtr s);
-    [DllImport("advapi32", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int k, ref Label l, int n);
-    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
-    static void Muss(bool ok) { if (!ok) throw new Win32Exception(); }
-    public static void Starte(string cmd, int stufe, string dir) {
-        IntPtr t, n, s; PI pi; SI si = new SI(); si.cb = Marshal.SizeOf(si);
-        Muss(OpenProcessToken(GetCurrentProcess(), 0x2000000, out t));
-        Muss(CreateRestrictedToken(t, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out n));
-        Muss(ConvertStringSidToSidW("S-1-16-" + stufe, out s));
-        Label l = new Label(); l.sid = s; l.attr = 0x20;
-        Muss(SetTokenInformation(n, 25, ref l, Marshal.SizeOf(l) + GetLengthSid(s)));
-        Muss(CreateProcessAsUserW(n, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, dir, ref si, out pi));
-        CloseHandle(pi.p); CloseHandle(pi.t); CloseHandle(n); CloseHandle(t);
-    }
-}
-'@
+. (Join-Path $PSScriptRoot 'abgesenkt.ps1')
 $script:n = 0; $script:rot = 0; $script:aus = 0
 function Pruefe($name, [bool]$gut, $dazu = '') {
     $script:n++
@@ -82,7 +54,6 @@ try {
         # Mittlere Stufe ist ein normal gestartetes Programm, also Genie und das
         # Fenster; niedrige Stufe ein Browser-Sandkasten. Jeder Kunde meldet seine
         # Stufe selbst: "runas /trustlevel" und "icacls L" liessen beide auf "hoch".
-        Add-Type -TypeDefinition $abgesenkt
         $kunde = "$ort\kunde.ps1"
         [IO.File]::WriteAllText($kunde, @"
 param(`$aus)
@@ -95,8 +66,8 @@ try { `$s = New-Object IO.Pipes.NamedPipeServerStream('OneClickRGB_Probe', 'InOu
         foreach ($x in 'm', 'l') { New-Item -ItemType Directory "$ort\$x" | Out-Null; & "$env:SystemRoot\System32\icacls.exe" "$ort\$x" /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value | ForEach-Object { "*$_" }):(OI)(CI)F" | Out-Null }
         & "$env:SystemRoot\System32\icacls.exe" "$ort\l" /setintegritylevel '(OI)(CI)L' | Out-Null
         $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-        [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\m\a.txt`"", 8192, "$ort\m")
-        [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\l\a.txt`"", 4096, "$ort\l")
+        $null = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\m\a.txt`"", 8192, "$ort\m")
+        $null = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\l\a.txt`"", 4096, "$ort\l")
         $m = Warte "$ort\m\a.txt"; $l = Warte "$ort\l\a.txt"
         Write-Verbose "mittel: $m"; Write-Verbose "niedrig: $l"
         Pruefe 'ohne Adminrechte: Farbe setzen geht' ($m -like '8192|*"farbe":"#010203"*"ok":true*') $m

@@ -101,7 +101,7 @@ const double kMarkenMax = 40, kMarkenJeSekunde = 20;
 
 Steuerung::Steuerung(Optionen o)
     : opt_(o), geraete_(cfg_, [this](const wchar_t* t) { Notiere(t); },
-                        [this] { std::lock_guard<std::mutex> l(zeilenM_); zeilenAb_ = zeilenBis_ + 1; }) {
+                        [this] { std::lock_guard<std::mutex> l(zeilenM_); if (!zeilenHalten_) zeilenAb_ = zeilenBis_ + 1; }) {
     geraete_.trockenlauf = o.trocken;
     marken_ = kMarkenMax;
     markenZeit_ = GetTickCount64();
@@ -154,9 +154,13 @@ void Steuerung::Schleife() {
         anwendet_ = true;
         l.unlock();
 
-        if (reset) geraete_.FullHIDReset(st.enableRAM);
+        if (reset) {
+            { std::lock_guard<std::mutex> z(zeilenM_); zeilenAb_ = zeilenBis_ + 1; zeilenHalten_ = true; }
+            geraete_.FullHIDReset(st.enableRAM);
+        }
         if (aus) geraete_.ApplyLightsOff(st);
         else     geraete_.ApplyColors(st);
+        { std::lock_guard<std::mutex> z(zeilenM_); zeilenHalten_ = false; }
 
         l.lock();
         befund_  = geraete_.befund;
@@ -381,6 +385,8 @@ json Steuerung::Kanal(const json& a) {
         gesendet = geraete_.TestAsusChannel(n, r, g, b);
         l.lock();
     }
+    // Nur gemerkt: das Board zeigt noch das Alte. Das naechste "setzen" schreibt neu.
+    if (!gesendet && stand_.enableAura) befund_.aura = Ergebnis::Unbekannt;
     Speichere(l);
     return { {"kanal", EinKanal(n)}, {"gesendet", gesendet}, {"aus", cfg_.lightsOff}, {"nummer", aenderung_} };
 }
