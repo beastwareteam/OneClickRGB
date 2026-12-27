@@ -4,6 +4,7 @@
 
 #include <sddl.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 #include <vector>
 
 namespace aufgabe {
@@ -59,18 +60,43 @@ bool Schreibe(const std::wstring& pfad, const std::wstring& text) {
     return ok;
 }
 
+std::wstring Lang(const std::wstring& pfad) {
+    wchar_t p[1024];
+    const DWORD n = GetLongPathNameW(pfad.c_str(), p, 1024);
+    return n && n < 1024 ? std::wstring(p, n) : pfad;
+}
+
+// Laeuft der Dienst aus diesem Ordner? Die Pipe allein sagt es nicht: ein gerade
+// gestarteter Dienst antwortet noch nicht, ein gehender antwortet nicht mehr.
+bool Laeuft(const Ort& o) {
+    const std::wstring soll = Lang(o.ordner + L"\\" + kDienst);
+    HANDLE l = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (l == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W e = {sizeof(e)};
+    bool da = false;
+    for (BOOL ok = Process32FirstW(l, &e); ok && !da; ok = Process32NextW(l, &e)) {
+        if (_wcsicmp(e.szExeFile, kDienst) != 0 || e.th32ProcessID == GetCurrentProcessId()) continue;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+        if (!h) continue;
+        wchar_t p[1024];
+        DWORD n = 1024;
+        da = QueryFullProcessImageNameW(h, 0, p, &n) && _wcsicmp(Lang(p).c_str(), soll.c_str()) == 0;
+        CloseHandle(h);
+    }
+    CloseHandle(l);
+    return da;
+}
+
 // Bittet einen laufenden Dienst zu gehen und wartet, bis er weg ist.
 bool Beende(const Ort& o) {
-    DienstKunde k(o.pipe);
-    if (k.Frage({ {"befehl", "beenden"} }, 5000)["ok"] == true) {
-        for (int i = 0; i < 100; i++) {
-            DienstKunde n(o.pipe);
-            if (n.Frage({ {"befehl", "stand"} }, 1000)["ok"] != true) { Sleep(300); return true; }
-            Sleep(100);
-        }
-        return false;
-    }
-    return true;
+    const ULONGLONG bis = GetTickCount64() + 20000;
+    do {
+        DienstKunde k(o.pipe);
+        const auto r = k.Frage({ {"befehl", "beenden"} }, 5000);
+        if (r.value("fehler", "") == "nicht_erreichbar" && !Laeuft(o)) return true;
+        Sleep(100);
+    } while (GetTickCount64() < bis);
+    return false;
 }
 
 bool Kopiere(const std::wstring& von, const std::wstring& nach) {
@@ -197,6 +223,12 @@ int Richte(const Ort& o, const std::wstring& sid) {
     if (!ok) return ANLEGEN;
     if (!o.probe) Schtasks(std::wstring(L"/Change /DISABLE /TN \"") + kAlteAufgabe + L"\"");
     Starte(o);
+    // Windows startet die Aufgabe erst nach der Rueckkehr von schtasks. "Eingerichtet"
+    // soll heissen, dass der Dienst da ist; antwortet er nicht, meldet es das Fenster.
+    for (const ULONGLONG bis = GetTickCount64() + 10000; GetTickCount64() < bis; Sleep(100)) {
+        DienstKunde k(o.pipe);
+        if (k.Frage({ {"befehl", "stand"} }, 1000)["ok"] == true) break;
+    }
     return OK;
 }
 
@@ -204,6 +236,8 @@ int Entferne(const Ort& o) {
     if (!HatAdminrechte()) return KEINE_RECHTE;
     if (!Beende(o)) return LAEUFT_NOCH;
     if (Vorhanden(o) && Schtasks(L"/Delete /F /TN \"" + o.name + L"\"") != 0) return ANLEGEN;
+    // Ein offenes Fenster kann ihn bis eben noch einmal gestartet haben.
+    if (!Beende(o)) return LAEUFT_NOCH;
     if (!o.probe) Schtasks(std::wstring(L"/Change /ENABLE /TN \"") + kAlteAufgabe + L"\"");
     if (_wcsicmp(EigenerOrdner().c_str(), o.ordner.c_str()) == 0) return OK;   // raeumt der Installer
     // Nur, was Richte dorthin gelegt hat. Fremdes bleibt, und mit ihm der Ordner.

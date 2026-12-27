@@ -93,8 +93,10 @@ try {
     $d = StarteDienst
     Pruefe 'der Wunsch wartet auf den Dienst' (Bis { (Stand).farbe -eq '#FF0000' } 9000)
 
+    $null = $f.Handle   # ohne ihn gibt es nachher keinen Ausgangswert
     $u = [Diagnostics.Stopwatch]::StartNew(); Klick 3000
     Pruefe 'Beenden dauert keine Ewigkeit' ($f.WaitForExit(4000)) $u.ElapsedMilliseconds
+    Pruefe 'und ist kein Absturz' ($f.HasExited -and $f.ExitCode -eq 0) ('Ausgang 0x{0:X}' -f $f.ExitCode)
     Pruefe 'das Licht bleibt dabei, wie es ist' ((Stand).farbe -eq '#FF0000' -and -not (Stand).aus)
 
     # Der Schritt mit Adminrechten: nur fuer dasselbe Konto, im Probelauf ohne Wirkung.

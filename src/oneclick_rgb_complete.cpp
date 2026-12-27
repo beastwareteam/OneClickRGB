@@ -5442,6 +5442,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
         }
     }
 
+    // "Exit" im Symbolmenue und der Neustart nach einem Sprachwechsel kommen ohne
+    // WM_DESTROY hierher. Ein noch laufender Arbeitsfaden braeche das Programm ab.
+    StopApplyWorker();
+
     // Cleanup GDI+
     Gdiplus::GdiplusShutdown(g_gdiplusToken);
 

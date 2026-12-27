@@ -45,6 +45,14 @@ try {
     Pruefe 'Dienst und Aufgabe sind weg' ((Bis { (Laeufer).Count -eq 0 }) -and -not (Aufgabe $name))
     $rest = @(Get-ChildItem $ziel -Recurse -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'debug.log')
     Pruefe 'und die Dateien' ($rest.Count -eq 0) ($rest -join ', ')
+    # Wer sofort wieder entfernt, trifft einen Dienst, der noch nicht antwortet.
+    foreach ($i in 1..3) {
+        $rc = "$(Rufe '--dry-run --einrichten'),$(Rufe '--dry-run --entfernen')"
+        Start-Sleep -Milliseconds 700   # ein uebersehener Dienst waere jetzt da
+        $rest = @(Get-ChildItem $ziel -Recurse -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'debug.log')
+        Pruefe "sofort nach dem Start entfernt, bleibt nichts ($i)" ($rc -eq '0,0' -and (Laeufer).Count -eq 0 -and $rest.Count -eq 0) "$rc, laeuft: $((Laeufer).Count), $($rest -join ', ')"
+        Laeufer | Stop-Process -Force
+    }
     Pruefe 'noch einmal Entfernen schadet nicht' ((Rufe '--dry-run --entfernen') -eq 0)
     Pruefe 'echte Aufgaben und Programmordner unveraendert' ((Echtes) -eq $vorher)
 } finally {
