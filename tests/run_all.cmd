@@ -19,21 +19,21 @@ set FAIL=0
 
 echo.
 echo ################################################
-echo # 1/5  Unit-Tests (cli_args.h, effect_limits.h, channel_config.h)
+echo # 1/6  Unit-Tests (cli_args.h, effect_limits.h, channel_config.h)
 echo ################################################
 call "%~dp0run_tests.cmd"
 if errorlevel 1 set /a FAIL+=1
 
 echo.
 echo ################################################
-echo # 2/5  Selbsttest kbdump_diff.ps1
+echo # 2/6  Selbsttest kbdump_diff.ps1
 echo ################################################
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0test_kbdump_diff.ps1"
 if errorlevel 1 set /a FAIL+=1
 
 echo.
 echo ################################################
-echo # 3/5  Build
+echo # 3/6  Build
 echo ################################################
 REM Das laufende OneClickRGB wird nicht mehr beendet: es kommt aus einem anderen
 REM Ordner und sperrt ausgabe\ nicht.
@@ -48,7 +48,7 @@ if errorlevel 1 (
 
 echo.
 echo ################################################
-echo # 4/5  Dry-Run-Wache am fertigen Binary
+echo # 4/6  Dry-Run-Wache am fertigen Binary
 echo ################################################
 if not exist "%~dp0..\ausgabe\OneClickRGBMess.exe" (
     echo [SKIP] kein Binary vorhanden
@@ -60,7 +60,7 @@ if not exist "%~dp0..\ausgabe\OneClickRGBMess.exe" (
 
 echo.
 echo ################################################
-echo # 5/5  Bytes wie v3.6.0, Grenze des Kerns, eine Version
+echo # 5/6  Bytes wie v3.6.0, Grenze des Kerns, eine Version
 echo ################################################
 call "%~dp0aufzeichnung\vergleiche.cmd"
 if errorlevel 1 set /a FAIL+=1
@@ -69,6 +69,15 @@ if errorlevel 1 set /a FAIL+=1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGB.exe"
 if errorlevel 1 set /a FAIL+=1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGBMess.exe"
+if errorlevel 1 set /a FAIL+=1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGBDienst.exe"
+if errorlevel 1 set /a FAIL+=1
+
+echo.
+echo ################################################
+echo # 6/6  Dienst: Logik und Pipe
+echo ################################################
+call "%~dp0pruefe_dienst.cmd"
 if errorlevel 1 set /a FAIL+=1
 
 echo.

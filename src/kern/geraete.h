@@ -209,6 +209,15 @@ struct Lichtstand {
     bool enableEdge = true;
 };
 
+// Was die letzte Anwendung je Geraet ergab. Bestaetigt heisst zurueckgelesen und
+// verglichen; Aura, Maus und RAM koennen das nicht und melden hoechstens Gesendet.
+enum class Ergebnis : uint8_t { Unbekannt, NichtGewaehlt, Bestaetigt, Abweichung, Gesendet, Fehler, Trocken };
+
+struct Anwendebefund {
+    Ergebnis aura = Ergebnis::Unbekannt, maus = Ergebnis::Unbekannt, tastatur = Ergebnis::Unbekannt,
+             kante = Ergebnis::Unbekannt, ram = Ergebnis::Unbekannt;
+};
+
 // Der gespeicherte Lichtstand. Ein unbekannter Kantenmodus wird dabei gueltig.
 Lichtstand LichtstandAus(const RGBConfig& cfg);
 
@@ -258,6 +267,7 @@ public:
     AsusHardwareConfig asus;          // was das Board zuletzt gemeldet hat
     KbVerifyResult     tastaturBefund;
     EdgeVerifyResult   kantenBefund;
+    Anwendebefund      befund;        // von ApplyColors und ApplyLightsOff
 
     // ApplyColors, ApplyLightsOff, FullHIDReset, SetAsusAuraQuick, TestAsusChannel,
     // IdentifyMouseZone sowie Scan/HasChanged/InitAsusHardware nehmen die Sperre

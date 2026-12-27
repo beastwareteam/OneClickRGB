@@ -1,0 +1,73 @@
+# Schnittstelle des Dienstes
+
+`OneClickRGBDienst.exe` ist der einzige Teil von OneClickRGB, der dauerhaft auf Geräte schreibt. Das Fenster, Genie und
+Skripte fragen ihn über eine lokale Pipe.
+
+| | |
+|---|---|
+| Pipe | `\\.\pipe\OneClickRGB`, mit `--dry-run` `\\.\pipe\OneClickRGB_Probe` |
+| Format | eine Nachricht je Anfrage, eine je Antwort, JSON in UTF-8, höchstens 4096 Byte je Anfrage |
+| Fassung | jede Anfrage trägt `"v": 1` |
+| Zugang | derselbe Windows-Benutzer, dieser Rechner, ab normaler Vertrauensstufe; Adminrechte sind nicht nötig |
+| Grenze | 20 Anfragen je Sekunde, kurz bis 40; Anwendungen liegen mindestens 250 ms auseinander |
+
+Beim Öffnen genau die Rechte `0x0012019B` verlangen. `GENERIC_WRITE` enthält „eigene Instanz anlegen“, und das weist
+Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `tools\dienst_ruf.ps1`.
+
+## Befehle
+
+| Befehl | Wirkung |
+|---|---|
+| `stand` | aktueller Lichtstand und Ergebnis der letzten Anwendung |
+| `geraete` | Geräte und die Namen der möglichen Effekte |
+| `setzen` | ändert, was angegeben ist, und wendet es an |
+| `aus` | merkt sich den Stand und schaltet dunkel |
+| `zurueck` | stellt den Stand vor `aus` wieder her |
+| `anwenden` | setzt die Geräte zurück und schreibt den Stand neu |
+| `beenden` | beendet den Dienst; die Beleuchtung bleibt, wie sie ist |
+
+Felder von `setzen`, alle freiwillig:
+
+| Feld | Wert |
+|---|---|
+| `farbe` | `"#RRGGBB"` |
+| `helligkeit` | 0 bis 4 |
+| `tempo` | 0 bis 5 |
+| `tastatur`, `kante` | ein Name aus `geraete` |
+| `an` | z. B. `{"maus": false}`; Geräte: `aura`, `maus`, `tastatur`, `kante`, `ram` |
+| `einschalten` | `true` schaltet nach `aus` wieder ein. Ohne dieses Feld bleibt es dunkel, und die Werte werden nur gemerkt |
+| `warten` | `false` antwortet sofort, ohne das Ergebnis abzuwarten; gilt auch für `aus`, `zurueck`, `anwenden` |
+
+Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nicht übergangen.
+
+    {"v":1,"befehl":"setzen","farbe":"#0022FF"}
+
+    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"3.6.0",
+     "farbe":"#0022FF","helligkeit":4,"tempo":2,"tastatur":"static","kante":"static",
+     "an":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
+     "ergebnis":{"aura":"gesendet","maus":"gesendet","tastatur":"bestaetigt","kante":"bestaetigt","ram":"gesendet"}}
+
+## Was `ergebnis` bedeutet
+
+| Wert | Bedeutung |
+|---|---|
+| `bestaetigt` | geschrieben, zurückgelesen und gleich. Das sagt, was das Gerät gespeichert hat, nicht ob es leuchtet |
+| `gesendet` | geschrieben; dieses Gerät lässt sich nicht zurücklesen |
+| `abweichung` | zurückgelesen, aber anders als gewünscht |
+| `fehler` | Gerät fehlt oder antwortet nicht |
+| `nicht_gewaehlt` | in `an` abgeschaltet |
+| `trocken` | der Dienst läuft mit `--dry-run` |
+| `unbekannt` | noch nichts angewendet |
+
+`angewendet: false` heißt: Es war nichts zu tun, oder die Beleuchtung ist ausgeschaltet. `offen: true` heißt: Eine
+Anwendung läuft noch.
+
+## Fehler
+
+`{"v":1,"ok":false,"fehler":"…","text":"…"}` mit `kein_json`, `fassung`, `unbekannter_befehl`, `unbekanntes_feld`,
+`ungueltig`, `nichts_zurueck`, `zu_oft`, `zu_gross` oder `intern`.
+
+## Was der Dienst bewusst nicht kann
+
+Keine Dateipfade, keine freien Bytes, keine Modusbytes außerhalb der Liste, kein Abschalten von Geräten in Windows. Er
+läuft mit Adminrechten und nimmt Anfragen ohne Adminrechte an; alles, was hier steht, darf jedes Programm des Benutzers.

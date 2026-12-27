@@ -132,7 +132,7 @@ if exist "%SRC_DIR%\OneClickRGB.rc" (
         echo ERROR: Resource compile failed.
         exit /b 1
     )
-    rc /nologo /i"%SRC_DIR%" /fo"%BUILD_DIR%\OneClickRGBMess.res" "%SRC_DIR%\mess\OneClickRGBMess.rc"
+    rc /nologo /i"%SRC_DIR%" /fo"%BUILD_DIR%\OneClickRGBMess.res" "%SRC_DIR%\mess\OneClickRGBMess.rc" && rc /nologo /i"%SRC_DIR%" /fo"%BUILD_DIR%\OneClickRGBDienst.res" "%SRC_DIR%\dienst\OneClickRGBDienst.rc"
     if errorlevel 1 (
         echo ERROR: Resource compile failed.
         exit /b 1
@@ -148,20 +148,23 @@ if exist "%SRC_DIR%\OneClickRGB.rc" (
 REM Output
 set OUTPUT=%BUILD_DIR%\OneClickRGB.exe
 set MESS=%BUILD_DIR%\OneClickRGBMess.exe
+set DIENST=%BUILD_DIR%\OneClickRGBDienst.exe
 
 echo Source: %SOURCE%
 echo Output: %OUTPUT%
 echo.
 
-REM Kern einmal uebersetzen, dann zwei Programme daraus binden: Fenster und Messwerkzeug.
+REM Kern einmal uebersetzen, dann drei Programme daraus binden: Fenster, Messwerkzeug, Dienst.
 set KERN=
 for %%F in ("%SRC_DIR%\kern\*.cpp") do set KERN=!KERN! "%BUILD_DIR%\%%~nF.obj"
 set BAUFEHLER=0
-cl.exe /c /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\mess\oneclick_rgb_mess.cpp" "%SRC_DIR%\kern\*.cpp" /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb"
+cl.exe /c /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\mess\oneclick_rgb_mess.cpp" "%SRC_DIR%\dienst\*.cpp" "%SRC_DIR%\kern\*.cpp" /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb"
 if errorlevel 1 set BAUFEHLER=1
 if %BAUFEHLER%==0 link.exe /nologo /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_complete.obj" %KERN% %RES_FILE% %LIBS%
 if errorlevel 1 set BAUFEHLER=1
 if %BAUFEHLER%==0 link.exe /nologo /OUT:"%MESS%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_mess.obj" %KERN% "%BUILD_DIR%\OneClickRGBMess.res" %LIBS%
+if errorlevel 1 set BAUFEHLER=1
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%DIENST%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_dienst.obj" "%BUILD_DIR%\steuerung.obj" "%BUILD_DIR%\pipe.obj" %KERN% "%BUILD_DIR%\OneClickRGBDienst.res" %LIBS%
 if errorlevel 1 set BAUFEHLER=1
 
 if %BAUFEHLER%==1 (
@@ -202,6 +205,7 @@ icacls "%BUILD_DIR%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 for %%D in (modules config) do icacls "%BUILD_DIR%\%%D" /grant *S-1-5-32-545:(RX) /T >nul 2>&1
 icacls "%OUTPUT%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 icacls "%MESS%" /grant *S-1-5-32-545:(RX) >nul 2>&1
+icacls "%DIENST%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\hidapi.dll" icacls "%BUILD_DIR%\hidapi.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\PawnIOLib.dll" icacls "%BUILD_DIR%\PawnIOLib.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
 
@@ -212,6 +216,7 @@ echo ================================================
 echo.
 echo Executable: %OUTPUT%
 echo Messwerkzeug: %MESS%
+echo Dienst: %DIENST%
 echo.
 echo To run (PowerShell): cd ausgabe ; .\OneClickRGB.exe
 echo To run (cmd.exe):    cd ausgabe ^&^& OneClickRGB.exe

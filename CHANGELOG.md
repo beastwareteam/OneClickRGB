@@ -7,6 +7,8 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 
 ### Neu
 
+- `OneClickRGBDienst.exe`: hält die Beleuchtung ohne Fenster und nimmt Anfragen anderer Programme an
+  (`docs/Dienst_Schnittstelle.md`). Das Fenster nutzt ihn noch nicht.
 - Byte-Aufzeichnung (`tests\aufzeichnung`): vergleicht, was bei den Geräten ankommt, mit Version 3.6.0.
 - Die Versionsnummer steht nur noch in `src/version.h`.
 
@@ -17,6 +19,7 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 
 ### Behoben
 
+- Die Einstellungen werden erst fertig geschrieben und dann ausgetauscht; ein Abbruch hinterlässt keine halbe Datei.
 - `build_native.bat` sperrte mit einem vererbbaren Nur-Lesen-Recht den eigenen nächsten Bau.
 
 ## [3.6.0] - 2026-08-31

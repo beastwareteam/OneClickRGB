@@ -139,8 +139,7 @@ public:
         return p;
     }
 
-    void Save() const {
-        std::wstring path = GetPath();
+    void Save(const std::wstring& path = GetPath()) const {
         // Ensure directory exists
         size_t sl = path.find_last_of(L"\\/");
         if (sl != std::wstring::npos)
@@ -212,15 +211,21 @@ public:
         j["keyboardZones"] = zonesOut(keyboardZones);
         j["keyboardZonesVersion"] = KEYBOARD_ZONES_SCHEMA;
 
-        std::ofstream f(path);
-        if (f) f << std::setw(4) << j;
+        // Erst daneben schreiben, dann umbenennen: ein Abbruch mittendrin liesse
+        // sonst eine halbe Datei zurueck, und Load() verwirft die ganze.
+        const std::wstring neu = path + L".neu";
+        {
+            std::ofstream f(neu);
+            if (!f || !(f << std::setw(4) << j) || !f.flush()) return;
+        }
+        MoveFileExW(neu.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
     }
 
-    void Load() {
+    void Load(const std::wstring& path = GetPath()) {
         InitNames();  // ensure defaults before overwriting from disk
         InitZones();  // generic zone defaults (known colours)
 
-        std::ifstream f(GetPath());
+        std::ifstream f(path);
         if (!f) { MigrateLegacy(); return; }
 
         try {

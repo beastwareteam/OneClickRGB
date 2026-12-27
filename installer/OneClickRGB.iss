@@ -45,6 +45,7 @@ Name: "autostart"; Description: "Start with Windows"; GroupDescription: "Startup
 ; Main executable
 Source: "..\ausgabe\OneClickRGB.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\ausgabe\OneClickRGBMess.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\ausgabe\OneClickRGBDienst.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Qt DLLs (adjust paths based on your Qt installation)
 Source: "..\build\Release\Qt6Core.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

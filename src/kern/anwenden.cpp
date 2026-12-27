@@ -1,6 +1,20 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "kern/geraete.h"
 
+static Ergebnis Gesendet(bool ok) { return ok ? Ergebnis::Gesendet : Ergebnis::Fehler; }
+static Ergebnis Gelesen(bool ok, bool antwort) {
+    return ok ? Ergebnis::Bestaetigt : antwort ? Ergebnis::Abweichung : Ergebnis::Fehler;
+}
+// Vorbelegung: jedes gewaehlte Geraet traegt "wert", jedes andere NichtGewaehlt.
+static Anwendebefund Vorgabe(const Lichtstand& st, Ergebnis wert) {
+    const Ergebnis n = Ergebnis::NichtGewaehlt;
+    Anwendebefund b;
+    b.aura = st.enableAura ? wert : n;         b.maus  = st.enableMouse ? wert : n;
+    b.tastatur = st.enableKeyboard ? wert : n; b.kante = st.enableEdge ? wert : n;
+    b.ram = st.enableRAM ? wert : n;
+    return b;
+}
+
 Lichtstand LichtstandAus(const RGBConfig& cfg) {
     Lichtstand st;
     st.red        = cfg.red;
@@ -144,6 +158,7 @@ void Geraete::ApplyColors(const Lichtstand& st) {
     int speed = st.speed;
     int edgeMode = st.edgeMode;
     bool dryRun = trockenlauf;
+    befund = Vorgabe(st, dryRun ? Ergebnis::Trocken : Ergebnis::Unbekannt);
 
     Loesche();
 
@@ -196,21 +211,31 @@ void Geraete::ApplyColors(const Lichtstand& st) {
         int nFailedVerified = 0;
 
         if (doAura) {
-            if (!SetAsusAura(r, g, b)) failedUnverified[nFailedUnverified++] = L"ASUS Aura";
+            const bool ok = SetAsusAura(r, g, b);
+            befund.aura = Gesendet(ok);
+            if (!ok) failedUnverified[nFailedUnverified++] = L"ASUS Aura";
         }
         if (doMouse) {
-            if (!SetSteelSeries(r, g, b)) failedUnverified[nFailedUnverified++] = L"SteelSeries";
+            const bool ok = SetSteelSeries(r, g, b);
+            befund.maus = Gesendet(ok);
+            if (!ok) failedUnverified[nFailedUnverified++] = L"SteelSeries";
         }
         if (doKeyboard) {
-            if (!SetEVisionKeyboard(r, g, b, kbMode, brightness, speed))
+            const bool ok = SetEVisionKeyboard(r, g, b, kbMode, brightness, speed);
+            befund.tastatur = Gelesen(ok, tastaturBefund.valid);
+            if (!ok)
                 failedVerified[nFailedVerified++] = L"Tastatur";
         }
         if (doEdge) {
-            if (!SetEVisionEdge(r, g, b, edgeMode, (uint8_t)brightness, (uint8_t)speed))
+            const bool ok = SetEVisionEdge(r, g, b, edgeMode, (uint8_t)brightness, (uint8_t)speed);
+            befund.kante = Gelesen(ok, kantenBefund.valid);
+            if (!ok)
                 failedVerified[nFailedVerified++] = L"Edge";
         }
         if (doRAM) {
-            if (!SetGSkillRAM(r, g, b)) failedUnverified[nFailedUnverified++] = L"G.Skill RAM";
+            const bool ok = SetGSkillRAM(r, g, b);
+            befund.ram = Gesendet(ok);
+            if (!ok) failedUnverified[nFailedUnverified++] = L"G.Skill RAM";
         }
 
         hid_exit();
@@ -269,7 +294,10 @@ void Geraete::ApplyColors(const Lichtstand& st) {
 // der Rechner schliefe mitten in unserem Write ein. Lieber melden, dass es
 // nicht ging, als es zu erzwingen.
 bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
-    if (DryRunSkip(L"Beleuchtung aus")) return false;
+    if (DryRunSkip(L"Beleuchtung aus")) {
+        befund = Vorgabe(st, Ergebnis::Trocken);
+        return false;
+    }
 
     bool kbOk = true, edgeOk = true;
     int  unverifiedTried = 0, unverifiedAcked = 0;
@@ -289,16 +317,21 @@ bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
         }
     }
 
+    befund = Vorgabe(st, Ergebnis::Unbekannt);
     {
         hid_init();
 
         if (st.enableAura) {
             unverifiedTried++;
-            if (SetAsusAura(0, 0, 0, /*ignoreOverride*/ true)) unverifiedAcked++;
+            const bool ok = SetAsusAura(0, 0, 0, /*ignoreOverride*/ true);
+            befund.aura = Gesendet(ok);
+            if (ok) unverifiedAcked++;
         }
         if (st.enableMouse) {
             unverifiedTried++;
-            if (SetSteelSeries(0, 0, 0)) unverifiedAcked++;
+            const bool ok = SetSteelSeries(0, 0, 0);
+            befund.maus = Gesendet(ok);
+            if (ok) unverifiedAcked++;
         }
         if (st.enableKeyboard) {
             // KB_MODE_STATIC statt eines undokumentierten "Aus"-Modusbytes:
@@ -306,13 +339,17 @@ bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
             // Ob Helligkeit 0 die Tastatur wirklich dunkel schaltet, sagt der
             // Read-back im Setter - nicht diese Zeile.
             kbOk = SetEVisionKeyboard(0, 0, 0, KB_MODE_STATIC, 0, st.speed);
+            befund.tastatur = Gelesen(kbOk, tastaturBefund.valid);
         }
         if (st.enableEdge) {
             edgeOk = SetEVisionEdge(0, 0, 0, EDGE_MODE_OFF, 0, 0);
+            befund.kante = Gelesen(edgeOk, kantenBefund.valid);
         }
         if (st.enableRAM) {
             unverifiedTried++;
-            if (SetGSkillRAM(0, 0, 0)) unverifiedAcked++;
+            const bool ok = SetGSkillRAM(0, 0, 0);
+            befund.ram = Gesendet(ok);
+            if (ok) unverifiedAcked++;
         }
 
         hid_exit();
