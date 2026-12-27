@@ -14,6 +14,14 @@ public static class Abgesenkt {
     [DllImport("advapi32")] static extern int GetLengthSid(IntPtr s);
     [DllImport("advapi32", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int k, ref Label l, int n);
     [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
+    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, int r, out IntPtr sd, IntPtr n);
+    [DllImport("advapi32", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr sd, out bool da, out IntPtr dacl, out bool vorgabe);
+    [DllImport("advapi32", SetLastError = true, EntryPoint = "SetTokenInformation")] static extern bool SetzeDacl(IntPtr t, int k, ref IntPtr dacl, int n);
+    [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32")] static extern bool GetExitCodeProcess(IntPtr h, out int rc);
+    static readonly System.Collections.Generic.Dictionary<int, IntPtr> griffe = new System.Collections.Generic.Dictionary<int, IntPtr>();
+    // Rueckgabe eines hier gestarteten Programms, null solange es laeuft.
+    public static int? Rueckgabe(int pid) { int rc; if (WaitForSingleObject(griffe[pid], 0) != 0 || !GetExitCodeProcess(griffe[pid], out rc)) return null; return rc; }
     static void Muss(bool ok) { if (!ok) throw new Win32Exception(); }
     public static int Starte(string cmd, int stufe, string dir) {
         IntPtr t, n, s; PI pi; SI si = new SI(); si.cb = Marshal.SizeOf(si);
@@ -22,8 +30,15 @@ public static class Abgesenkt {
         Muss(ConvertStringSidToSidW("S-1-16-" + stufe, out s));
         Label l = new Label(); l.sid = s; l.attr = 0x20;
         Muss(SetTokenInformation(n, 25, ref l, Marshal.SizeOf(l) + GetLengthSid(s)));
+        // Was das Programm anlegt, muss ihm selbst gehoeren. Ohne Benutzerkontensteuerung
+        // stehen in der Vorgabe nur die Administratoren, und die sind hier abgelegt.
+        IntPtr sd, dacl; bool da, vorgabe;
+        string ich = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+        Muss(ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GA;;;" + ich + ")", 1, out sd, IntPtr.Zero));
+        Muss(GetSecurityDescriptorDacl(sd, out da, out dacl, out vorgabe));
+        Muss(SetzeDacl(n, 6, ref dacl, IntPtr.Size));
         Muss(CreateProcessAsUserW(n, null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, dir, ref si, out pi));
-        CloseHandle(pi.p); CloseHandle(pi.t); CloseHandle(n); CloseHandle(t);
+        griffe[pi.pid] = pi.p; CloseHandle(pi.t); CloseHandle(n); CloseHandle(t);
         return pi.pid;
     }
 }

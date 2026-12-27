@@ -18,11 +18,10 @@ function Pruefe($name, [bool]$gut, $dazu = '') {
 function Rufe([string]$roh) { (& $ruf -Pipe OneClickRGB_Probe -Roh $roh) | ConvertFrom-Json }
 # Wartet auf den Kunden. Kommt nichts, steht da, was aus ihm wurde.
 function WarteKunde($kunde, $datei) {
-    $p = Get-Process -Id $kunde -ErrorAction SilentlyContinue
-    if ($p) { $null = $p.Handle }
-    for ($i = 0; $i -lt 300 -and -not (Test-Path $datei) -and $p -and -not $p.HasExited; $i++) { Start-Sleep -Milliseconds 100 }
+    for ($i = 0; $i -lt 300 -and -not (Test-Path $datei) -and $null -eq [Abgesenkt]::Rueckgabe($kunde); $i++) { Start-Sleep -Milliseconds 100 }
     if (Test-Path $datei) { return [IO.File]::ReadAllText($datei) }
-    if (-not $p) { 'Kunde war sofort weg' } elseif ($p.HasExited) { 'Kunde endete ohne Ausgabe, Rueckgabe {0}' -f $p.ExitCode } else { 'Kunde antwortet nach 30 s nicht'; $p.Kill() }
+    $rc = [Abgesenkt]::Rueckgabe($kunde)
+    if ($null -ne $rc) { 'Kunde endete ohne Ausgabe, Rueckgabe 0x{0:X8}' -f $rc } else { 'Kunde antwortet nach 30 s nicht'; Stop-Process -Id $kunde -Force }
 }
 function Warte($datei) { for ($i = 0; $i -lt 100 -and -not (Test-Path $datei); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 100; if (Test-Path $datei) { [IO.File]::ReadAllText($datei) } else { 'keine Ausgabe' } }
 
