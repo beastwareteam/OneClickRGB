@@ -1,0 +1,2 @@
+# Byte-Aufzeichnung: wird Byte fuer Byte verglichen, Zeilenenden nie umwandeln.
+*.soll -text
