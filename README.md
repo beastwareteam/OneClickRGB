@@ -181,7 +181,7 @@ Settings are stored in `%APPDATA%\OneClickRGB\`:
 |------|-------------|
 | `config.json` | Lighting: colour, effects, devices, channels |
 | `fenster.json` | Window position, language, theme |
-| `profiles/*.json` | Saved color profiles |
+| `profiles/*.rgb` | Saved color profiles |
 
 ---
 

@@ -121,7 +121,7 @@ Location: `%APPDATA%\OneClickRGB\`
 |------|--------|----------|
 | `config.json` | JSON | Lighting, written by the service |
 | `fenster.json` | JSON | Theme, language, window position |
-| `profiles/*.json` | JSON | Saved color configurations |
+| `profiles/*.rgb` | Key=Value | Saved color configurations |
 
 ## Hardware Communication
 

@@ -31,6 +31,7 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 
 - Die Einstellungen werden erst fertig geschrieben und dann ausgetauscht; ein Abbruch hinterlässt keine halbe Datei.
 - `dryrun.bat`, `test_edge_only.bat` und `test_mouse_only.bat` beenden kein laufendes OneClickRGB mehr.
+- Der Autostart lässt sich auch bei einem frischen Benutzerkonto einschalten.
 - `build_native.bat` sperrte mit einem vererbbaren Nur-Lesen-Recht den eigenen nächsten Bau.
 
 ## [3.6.0] - 2026-08-31

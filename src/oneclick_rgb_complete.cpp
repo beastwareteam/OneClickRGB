@@ -885,8 +885,9 @@ bool IsAutoStartEnabled() {
 
 void SetAutoStart(bool enable) {
     HKEY hKey;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                      0, KEY_WRITE, &hKey) == ERROR_SUCCESS) {
+    // Anlegen, nicht nur oeffnen: bei einem frischen Benutzerkonto fehlt der Schluessel.
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                        0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
         if (enable) {
             wchar_t path[MAX_PATH];
             GetModuleFileNameW(NULL, path, MAX_PATH);

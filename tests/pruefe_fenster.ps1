@@ -42,7 +42,7 @@ function StarteDienst { Start-Process $dienst '--dry-run' -WorkingDirectory $ort
 $ort = Join-Path ([IO.Path]::GetTempPath()) ('ocrgb_fenster_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $ort | Out-Null
 $daten = Join-Path $env:APPDATA 'OneClickRGB'
-function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Get-FileHash $p).Hash } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').OneClickRGB)" -join '|' }
+function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Get-FileHash $p).Hash } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).OneClickRGB)" -join '|' }
 $vorher = Spur; $vorn = [F]::GetForegroundWindow()
 $d = StarteDienst; $f = $null
 try {
