@@ -26,7 +26,8 @@ function Echtes {
 }
 if ((Aufgabe $name) -or (Test-Path $oben)) { Write-Host "FEHLER  Einrichten: Reste einer frueheren Probe ($name, $oben)"; exit 1 }
 $vorher = Echtes
-function Inhalt($o) { (Get-ChildItem $o -Recurse -File | Where-Object { $_.FullName -notlike "$o\daten\*" -and $_.Name -ne 'debug.log' } | ForEach-Object { "$($_.FullName.Substring($o.Length)) $((Get-FileHash $_.FullName).Hash)" }) -join "`n" }
+function Pruefsumme($p) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($p))) }   # Get-FileHash fehlt, wenn PowerShell 7 der Aufrufer ist
+function Inhalt($o) { (Get-ChildItem $o -Recurse -File | Where-Object { $_.FullName -notlike "$o\daten\*" -and $_.Name -ne 'debug.log' } | ForEach-Object { "$($_.FullName.Substring($o.Length)) $((Pruefsumme $_.FullName))" }) -join "`n" }
 try {
     foreach ($o in $ziel, $neu) {
         New-Item -ItemType Directory $o | Out-Null

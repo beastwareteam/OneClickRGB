@@ -27,7 +27,8 @@ function Warte($datei) { for ($i = 0; $i -lt 100 -and -not (Test-Path $datei); $
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $einst = Join-Path (Split-Path -Parent $Exe) 'daten\config.json'
-$vorher = if (Test-Path $einst) { (Get-FileHash $einst).Hash }
+function Pruefsumme($p) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($p))) }   # Get-FileHash fehlt, wenn PowerShell 7 der Aufrufer ist
+$vorher = if (Test-Path $einst) { (Pruefsumme $einst) }
 # Ein fremdes Programm war schneller und haelt den Namen, mit freien Plaetzen:
 # der Dienst darf sich nicht danebensetzen, sonst teilen sich beide die Kunden.
 $fremd = New-Object IO.Pipes.NamedPipeServerStream('OneClickRGB_Probe', 'InOut', 8, 'Message', 'Asynchronous')
@@ -88,7 +89,7 @@ try { `$s = New-Object IO.Pipes.NamedPipeServerStream('OneClickRGB_Probe', 'InOu
     $r = Rufe '{"v":1,"befehl":"beenden"}'
     $zu = $d.WaitForExit(5000)
     Pruefe 'beenden: Antwort kommt noch an, Rueckgabe 0' ($r.ok -and $zu -and $d.ExitCode -eq 0)
-    $nachher = if (Test-Path $einst) { (Get-FileHash $einst).Hash }
+    $nachher = if (Test-Path $einst) { (Pruefsumme $einst) }
     Pruefe 'Einstellungen unveraendert' ($vorher -eq $nachher)
 } finally {
     if (-not $d.HasExited) { $d.Kill() }

@@ -43,7 +43,8 @@ New-Item -ItemType Directory $ort | Out-Null
 $fenster = "$ort\OneClickRGB.exe"; $dienst = "$ort\OneClickRGBDienst.exe"
 foreach ($x in 'OneClickRGB.exe', 'OneClickRGBDienst.exe', 'hidapi.dll') { Copy-Item (Join-Path $Ordner $x) $ort }
 $daten = Join-Path $env:APPDATA 'OneClickRGB'
-function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Get-FileHash $p).Hash } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).OneClickRGB)" -join '|' }
+function Pruefsumme($p) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($p))) }   # Get-FileHash fehlt, wenn PowerShell 7 der Aufrufer ist
+function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Pruefsumme $p) } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).OneClickRGB)" -join '|' }
 $vorher = Spur; $vorn = [F]::GetForegroundWindow()
 $d = StarteDienst; $f = $null
 try {
