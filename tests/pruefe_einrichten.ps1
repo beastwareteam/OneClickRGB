@@ -13,7 +13,9 @@ $script:n = 0; $script:rot = 0
 function Pruefe($was, [bool]$gut, $dazu = '') { $script:n++; if ($gut) { Write-Host "  OK   $was" } else { $script:rot++; Write-Host "  FEHLER $was  $dazu" } }
 function Rufe($argumente) { $p = Start-Process $dienst $argumente -PassThru; if (-not $p.WaitForExit(40000)) { return 'haengt' }; $p.ExitCode }
 function Aufgabe($t) { Get-ScheduledTask -TaskPath '\' -TaskName $t -ErrorAction SilentlyContinue }
-function Laeufer { @(Get-Process OneClickRGBDienst -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$ziel\*" }) }
+# %TEMP% kann ein Kurzname sein (C:\Users\RUNNER~1). .NET loest ihn auf, der Dienst nicht.
+function Lang($p) { if ($p) { [IO.Path]::GetFullPath($p) } }
+function Laeufer { @(Get-Process OneClickRGBDienst -ErrorAction SilentlyContinue | Where-Object { (Lang $_.Path) -like "$ziel\*" }) }
 function Bis([scriptblock]$b) { foreach ($i in 1..60) { if (& $b) { return $true }; Start-Sleep -Milliseconds 100 }; return $false }
 # Was dem Benutzer gehoert: die echten Aufgaben und der echte Ordner.
 function Echtes {
@@ -28,14 +30,14 @@ try {
 
     $rc = Rufe '--dry-run --einrichten'; Pruefe 'Einrichten gelingt' ($rc -eq 0) $rc
     $a = Aufgabe $name
-    Pruefe 'Aufgabe startet den kopierten Dienst' ($a.Actions[0].Execute -eq "$ziel\OneClickRGBDienst.exe" -and $a.Actions[0].Arguments -eq '--dry-run')
+    Pruefe 'Aufgabe startet den kopierten Dienst' ((Lang $a.Actions[0].Execute) -eq "$ziel\OneClickRGBDienst.exe" -and $a.Actions[0].Arguments -eq '--dry-run') $a.Actions[0].Execute
     Pruefe 'mit hoechsten Rechten, ohne Zeitgrenze, auch im Akkubetrieb' ($a.Principal.RunLevel -eq 'Highest' -and $a.Settings.ExecutionTimeLimit -eq 'PT0S' -and -not $a.Settings.DisallowStartIfOnBatteries -and -not $a.Settings.StopIfGoingOnBatteries)
     Pruefe 'bei der Anmeldung dieses Benutzers' ($a.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $a.Principal.LogonType -eq 'Interactive')
     Pruefe 'Dienst laeuft von dort' (Bis { (Laeufer).Count -eq 1 })
     Pruefe 'mit allem, was er braucht' ((Test-Path "$ziel\hidapi.dll") -and (Test-Path "$ziel\PawnIOLib.dll") -and @(Get-ChildItem "$ziel\modules\*.bin").Count -gt 0)
     Pruefe 'die Beschreibung bleibt nicht liegen' (-not (Test-Path "$ziel\aufgabe.xml"))
 
-    $alt = (Laeufer)[0].Id
+    $alt = @(Laeufer | ForEach-Object Id)[0]
     $rc = Rufe '--dry-run --einrichten'; Pruefe 'noch einmal ersetzt den laufenden Dienst' ($rc -eq 0) $rc
     Pruefe 'danach laeuft genau ein neuer' (Bis { $l = Laeufer; $l.Count -eq 1 -and $l[0].Id -ne $alt })
 

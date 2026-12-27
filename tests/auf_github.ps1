@@ -7,7 +7,7 @@ $rot = [Collections.Generic.List[string]]::new()
     $z
     if ($z -match '^# (\d)/\d') { $block = $Matches[1] }
     # Die Pruefungen melden Erfolge mit "OK", deren Namen duerfen "Fehler" enthalten.
-    elseif ($z -notmatch '^\s*OK\b' -and $z -match 'FAIL|FEHLER|ABWEICHUNG|\berror\b|Exception|^\s+\+ ') { $rot.Add("[$block] $z") }
+    elseif ($z -notmatch '^\s*OK\b' -and $z -cmatch 'FAIL|FEHLER|ABWEICHUNG|\berror [A-Z]|Exception|^\s+\+ ') { $rot.Add("[$block] $z") }
 }
 $rc = $LASTEXITCODE
 if ($rc -ne 0) { "::error title=Prueflauf::" + (($rot | Select-Object -First 60) -join '%0A') }

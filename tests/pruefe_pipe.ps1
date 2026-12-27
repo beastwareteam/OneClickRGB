@@ -16,6 +16,14 @@ function Pruefe($name, [bool]$gut, $dazu = '') {
     if ($gut) { Write-Host "  OK   $name" } else { $script:rot++; Write-Host "  FEHLER $name  $dazu" }
 }
 function Rufe([string]$roh) { (& $ruf -Pipe OneClickRGB_Probe -Roh $roh) | ConvertFrom-Json }
+# Wartet auf den Kunden. Kommt nichts, steht da, was aus ihm wurde.
+function WarteKunde($kunde, $datei) {
+    $p = Get-Process -Id $kunde -ErrorAction SilentlyContinue
+    if ($p) { $null = $p.Handle }
+    for ($i = 0; $i -lt 300 -and -not (Test-Path $datei) -and $p -and -not $p.HasExited; $i++) { Start-Sleep -Milliseconds 100 }
+    if (Test-Path $datei) { return [IO.File]::ReadAllText($datei) }
+    if (-not $p) { 'Kunde war sofort weg' } elseif ($p.HasExited) { 'Kunde endete ohne Ausgabe, Rueckgabe {0}' -f $p.ExitCode } else { 'Kunde antwortet nach 30 s nicht'; $p.Kill() }
+}
 function Warte($datei) { for ($i = 0; $i -lt 100 -and -not (Test-Path $datei); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 100; if (Test-Path $datei) { [IO.File]::ReadAllText($datei) } else { 'keine Ausgabe' } }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -66,9 +74,9 @@ try { `$s = New-Object IO.Pipes.NamedPipeServerStream('OneClickRGB_Probe', 'InOu
         foreach ($x in 'm', 'l') { New-Item -ItemType Directory "$ort\$x" | Out-Null; & "$env:SystemRoot\System32\icacls.exe" "$ort\$x" /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value | ForEach-Object { "*$_" }):(OI)(CI)F" | Out-Null }
         & "$env:SystemRoot\System32\icacls.exe" "$ort\l" /setintegritylevel '(OI)(CI)L' | Out-Null
         $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-        $null = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\m\a.txt`"", 8192, "$ort\m")
-        $null = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\l\a.txt`"", 4096, "$ort\l")
-        $m = Warte "$ort\m\a.txt"; $l = Warte "$ort\l\a.txt"
+        $km = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\m\a.txt`"", 8192, "$ort\m")
+        $kl = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\l\a.txt`"", 4096, "$ort\l")
+        $m = WarteKunde $km "$ort\m\a.txt"; $l = WarteKunde $kl "$ort\l\a.txt"
         Write-Verbose "mittel: $m"; Write-Verbose "niedrig: $l"
         Pruefe 'ohne Adminrechte: Farbe setzen geht' ($m -like '8192|*"farbe":"#010203"*"ok":true*') $m
         Pruefe 'ohne Adminrechte: danebensetzen geht nicht' ($m -like '8192|UnauthorizedAccessException|*') $m
