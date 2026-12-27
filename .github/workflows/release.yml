@@ -29,6 +29,9 @@ jobs:
       - name: Paket und Installer
         shell: pwsh
         run: ./tools/paket.ps1 -MitInstaller
+      - name: Installer installieren, aktualisieren, entfernen
+        shell: pwsh
+        run: ./tests/pruefe_installer.ps1
       - name: Entwurf anlegen
         shell: pwsh
         env:

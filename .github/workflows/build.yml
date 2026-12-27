@@ -26,6 +26,9 @@ jobs:
       - name: Paket und Installer
         shell: pwsh
         run: ./tools/paket.ps1 -MitInstaller
+      - name: Installer installieren, aktualisieren, entfernen
+        shell: pwsh
+        run: ./tests/pruefe_installer.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: OneClickRGB
