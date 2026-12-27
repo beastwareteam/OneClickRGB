@@ -20,37 +20,8 @@ echo OneClickRGB Unit Tests
 echo ================================================
 echo.
 
-REM --- locate a compiler (same search order as build_native.bat) -------------
-where cl.exe >nul 2>&1
-if not errorlevel 1 goto :have_cl
+call "%~dp0..\tools\msvc.cmd" || exit /b 1
 
-set VS_FOUND=0
-for %%E in (Community Professional BuildTools) do (
-    if !VS_FOUND!==0 if exist "C:\Program Files\Microsoft Visual Studio\2022\%%E\VC\Auxiliary\Build\vcvars64.bat" (
-        call "C:\Program Files\Microsoft Visual Studio\2022\%%E\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-        set VS_FOUND=1
-        echo Found: Visual Studio 2022 %%E
-    )
-)
-for %%E in (Community Professional BuildTools) do (
-    if !VS_FOUND!==0 if exist "C:\Program Files (x86)\Microsoft Visual Studio\2019\%%E\VC\Auxiliary\Build\vcvars64.bat" (
-        call "C:\Program Files (x86)\Microsoft Visual Studio\2019\%%E\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-        set VS_FOUND=1
-        echo Found: Visual Studio 2019 %%E
-    )
-)
-if !VS_FOUND!==0 (
-    echo ERROR: Visual Studio not found - cannot build the tests.
-    exit /b 1
-)
-
-where cl.exe >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: cl.exe still not on PATH after vcvars setup.
-    exit /b 1
-)
-
-:have_cl
 if not exist "%~dp0build" mkdir "%~dp0build"
 
 REM A stale, locked .obj is the usual reason a rebuild fails here (same trap as

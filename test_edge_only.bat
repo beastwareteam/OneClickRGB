@@ -28,11 +28,9 @@ echo ================================================
 echo OneClickRGB Edge-Only Test
 echo ================================================
 
-echo [1/3] Stopping running instance...
-powershell -Command "Stop-Process -Name OneClickRGB -Force -ErrorAction SilentlyContinue" 2>nul
-echo Stop running instance done >> "%LOG_FILE%"
-
-echo [2/3] Building...
+REM Ein laufendes OneClickRGB wird nicht beendet. Haelt es die Geraete, sagt das
+REM Messwerkzeug das und bricht ab.
+echo [1/2] Building...
 call "%SCRIPT_DIR%build_native.bat" >> "%LOG_FILE%" 2>&1
 if errorlevel 1 (
     echo Build failed.
@@ -49,7 +47,7 @@ if not exist "%SCRIPT_DIR%ausgabe\OneClickRGBMess.exe" (
     exit /b 1
 )
 
-echo [3/3] Starting Edge-only mode...
+echo [2/2] Starting Edge-only mode...
 echo Command: OneClickRGBMess.exe --switch-test=edge
 "%SCRIPT_DIR%ausgabe\OneClickRGBMess.exe" --switch-test=edge >> "%LOG_FILE%" 2>&1
 set TEST_EXIT=%ERRORLEVEL%

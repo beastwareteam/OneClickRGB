@@ -11,70 +11,8 @@ echo OneClickRGB Native Build (No Qt Required)
 echo ================================================
 echo.
 
-REM Find Visual Studio
-set VS_FOUND=0
-
-REM Try VS 2022
-if exist "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2022 Community
-    goto :vs_found
-)
-if exist "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2022 Professional
-    goto :vs_found
-)
-if exist "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2022 Build Tools
-    goto :vs_found
-)
-
-REM Try VS 2019
-if exist "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2019 Community
-    goto :vs_found
-)
-if exist "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2019 Professional
-    goto :vs_found
-)
-if exist "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat" (
-    call "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
-    set VS_FOUND=1
-    echo Found: Visual Studio 2019 Build Tools
-    goto :vs_found
-)
-
-if %VS_FOUND%==0 (
-    echo ERROR: Visual Studio not found!
-    echo.
-    echo Please install one of:
-    echo   - Visual Studio 2019/2022 Community (free)
-    echo   - Visual Studio Build Tools
-    echo.
-    echo Download: https://visualstudio.microsoft.com/downloads/
-    exit /b 1
-)
-
-:vs_found
-echo.
-
-REM Verify cl.exe is accessible
-where cl.exe >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: cl.exe not found in PATH after vcvars setup!
-    echo Make sure Visual Studio is properly installed.
-    exit /b 1
-)
+call "%~dp0tools\msvc.cmd"
+if errorlevel 1 exit /b 1
 
 REM Set paths relative to script location
 set ROOT_DIR=%~dp0
@@ -109,7 +47,9 @@ if not exist %SOURCE% (
 echo Using source: %SOURCE%
 
 REM Compiler flags
-set CFLAGS=/nologo /EHsc /std:c++17 /O2 /MD /W3
+REM /MT: die Laufzeit steckt im Programm. Mit /MD startete es nur dort, wo die
+REM Visual C++ Redistributable installiert ist.
+set CFLAGS=/nologo /EHsc /std:c++17 /O2 /MT /W3
 set CFLAGS=%CFLAGS% /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE
 
 REM Include paths

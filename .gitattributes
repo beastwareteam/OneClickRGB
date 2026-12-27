@@ -1,2 +1,5 @@
 # Byte-Aufzeichnung: wird Byte fuer Byte verglichen, Zeilenenden nie umwandeln.
 *.soll -text
+# cmd.exe liest Spruenge und Aufrufe nur mit CRLF zuverlaessig.
+*.bat text eol=crlf
+*.cmd text eol=crlf

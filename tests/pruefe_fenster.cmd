@@ -10,14 +10,7 @@ set S32=%SystemRoot%\System32
 set AUS=%HIER%build\fenster
 if defined AUFZ_AUS set AUS=%AUFZ_AUS%
 if not exist "%AUS%" mkdir "%AUS%"
-"%S32%\where.exe" cl.exe >nul 2>&1
-if errorlevel 1 (
-    for %%B in ("C:\Program Files" "C:\Program Files (x86)") do for %%Y in (2022 2019) do for %%E in (Community Professional BuildTools) do (
-        if not defined VCVARS if exist "%%~B\Microsoft Visual Studio\%%Y\%%E\VC\Auxiliary\Build\vcvars64.bat" set "VCVARS=%%~B\Microsoft Visual Studio\%%Y\%%E\VC\Auxiliary\Build\vcvars64.bat"
-    )
-    if not defined VCVARS ( echo FEHLER: Visual Studio nicht gefunden & exit /b 2 )
-    call "!VCVARS!" >nul 2>&1
-)
+call "%WURZEL%\tools\msvc.cmd" || exit /b 2
 set SRC=%WURZEL%\src
 if defined AUFZ_SRC set SRC=%AUFZ_SRC%
 pushd "%AUS%"

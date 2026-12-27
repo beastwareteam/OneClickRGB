@@ -3,9 +3,10 @@
 #   pruefe_version.ps1                 Quellen vergleichen
 #   pruefe_version.ps1 -Exe <pfad>     zusaetzlich die Angabe im fertigen Programm
 #   pruefe_version.ps1 -Release        unter "Unveroeffentlicht" darf nichts mehr stehen
+#   pruefe_version.ps1 -Notizen        gibt den Abschnitt der Version aus CHANGELOG.md aus
 #   pruefe_version.ps1 -Nur            gibt nur die Version aus (fuer Bauablaeufe)
 [CmdletBinding()]
-param([string]$Exe = "", [switch]$Release, [switch]$Nur, [string]$Wurzel = "")
+param([string]$Exe = "", [switch]$Release, [switch]$Nur, [switch]$Notizen, [string]$Wurzel = "")
 $ErrorActionPreference = 'Stop'
 if (-not $Wurzel) { $Wurzel = Split-Path -Parent $PSScriptRoot }
 function Lies($p) { [IO.File]::ReadAllText((Join-Path $Wurzel $p), [Text.Encoding]::UTF8) }
@@ -17,6 +18,10 @@ $teile = foreach ($n in 'MAJOR','MINOR','PATCH') {
 }
 $v = $teile -join '.'
 if ($Nur) { $v; exit 0 }
+if ($Notizen) {
+    if ((Lies 'CHANGELOG.md') -notmatch "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## \[|\z)") { throw "CHANGELOG.md hat keinen Abschnitt $v" }
+    $Matches[1].Trim(); exit 0
+}
 
 $fehler = @()
 # Wer hier eine eigene Nummer traegt, laeuft beim naechsten Mal auseinander.
