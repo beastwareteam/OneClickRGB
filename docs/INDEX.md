@@ -14,6 +14,8 @@
 |----------|-------------|
 | [GSkill_Trident_Z5_RGB_DDR5_Protocol.md](GSkill_Trident_Z5_RGB_DDR5_Protocol.md) | G.Skill RAM SMBus protocol |
 | [SMBus_Implementation_Guide.md](SMBus_Implementation_Guide.md) | SMBus driver implementation |
+| [Dienst_Schnittstelle.md](Dienst_Schnittstelle.md) | Interface of the service for other programs |
+| [Keyboard_Protocol.md](Keyboard_Protocol.md) | EVision keyboard protocol |
 
 ## Source Code Reference
 
@@ -21,7 +23,10 @@
 
 | File | Description |
 |------|-------------|
-| `src/oneclick_rgb_complete.cpp` | Main application (4300+ lines) |
+| `src/oneclick_rgb_complete.cpp` | The window |
+| `src/kern/` | Device protocols, the only code that writes to devices |
+| `src/dienst/` | Service, pipe, scheduled task |
+| `src/mess/` | Measuring and test tool |
 | `src/themes.h` | Theme system (Dark/Light/Colorblind) |
 | `src/channel_config.h` | Per-channel color correction |
 | `src/modern_ui.h` | Custom UI components |
@@ -114,7 +119,8 @@ Location: `%APPDATA%\OneClickRGB\`
 
 | File | Format | Contents |
 |------|--------|----------|
-| `app_settings.cfg` | Key=Value | Theme, language, window position, last profile |
+| `config.json` | JSON | Lighting, written by the service |
+| `fenster.json` | JSON | Theme, language, window position |
 | `profiles/*.json` | JSON | Saved color configurations |
 
 ## Hardware Communication

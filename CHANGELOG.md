@@ -3,7 +3,7 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
-## [Unveröffentlicht]
+## [4.0.0] - 2026-12-27
 
 ### Neu
 
@@ -12,6 +12,7 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 - Ändert ein anderes Programm die Beleuchtung, zeigt das Fenster es an.
 - Byte-Aufzeichnung (`tests\aufzeichnung`): vergleicht, was bei den Geräten ankommt, mit Version 3.6.0.
 - Die Versionsnummer steht nur noch in `src/version.h`.
+- Zip und Installer mit Prüfsummen (`SHA256SUMS.txt`), gebaut und geprüft auf GitHub.
 
 ### Geändert
 
@@ -22,11 +23,14 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 - Ein zweiter Start holt das laufende Fenster nach vorn.
 - Die Schreibwege zu den Geräten liegen als eigener Kern in `src/kern`, ohne Fenster und ohne globalen Zustand.
 - Alle Mess- und Testschalter liegen in einem eigenen Programm, `OneClickRGBMess.exe`. Das Fenster weist sie ab.
+- Die Programme brauchen keine installierte Visual-C++-Laufzeit mehr.
+- Der Installer beendet beim Aktualisieren den alten Dienst und räumt ihn beim Entfernen ab. Die früheren
+  `install.bat`, `install_manual.bat` und `uninstall.bat` entfallen.
 
 ### Behoben
 
 - Die Einstellungen werden erst fertig geschrieben und dann ausgetauscht; ein Abbruch hinterlässt keine halbe Datei.
-- `dryrun.bat` beendet kein laufendes OneClickRGB mehr.
+- `dryrun.bat`, `test_edge_only.bat` und `test_mouse_only.bat` beenden kein laufendes OneClickRGB mehr.
 - `build_native.bat` sperrte mit einem vererbbaren Nur-Lesen-Recht den eigenen nächsten Bau.
 
 ## [3.6.0] - 2026-08-31

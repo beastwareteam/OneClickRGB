@@ -4,25 +4,16 @@
 
 ### Step 1: Download
 
-Download the latest release from [GitHub Releases](https://github.com/beastwareteam/OneClickRGB/releases).
+Download the installer or the portable ZIP from [GitHub Releases](https://github.com/beastwareteam/OneClickRGB/releases).
 
-### Step 2: Extract
+### Step 2: Install or extract
 
-Extract the ZIP file to any folder. You need these files:
-
-```
-OneClickRGB/
-├── OneClickRGB.exe    ← Main application
-├── hidapi.dll         ← Required library
-├── PawnIOLib.dll      ← For RAM control (optional)
-└── SmbusI801.bin      ← For RAM control (optional)
-```
+Run the installer, or extract the ZIP to any folder. Keep all files together.
 
 ### Step 3: Run
 
-Double-click `OneClickRGB.exe` to start.
-
-> **Tip:** Right-click → "Run as Administrator" for full device access.
+Start OneClickRGB, pick a colour and click **APPLY**. Windows asks once for administrator
+rights: this sets up the service that talks to the devices. The window itself needs none.
 
 ---
 
@@ -167,7 +158,7 @@ For EVision keyboards, select an effect mode:
 ### Device Not Found
 
 **Solutions:**
-1. Run as Administrator
+1. Click **APPLY** and allow the administrator prompt, if you declined it before
 2. Check USB connection
 3. Try different USB port
 4. Restart the application
@@ -176,19 +167,18 @@ For EVision keyboards, select an effect mode:
 
 **Solutions:**
 1. Ensure `PawnIOLib.dll` is present
-2. Ensure `SmbusI801.bin` is present
-3. Run as Administrator
-4. Check if PawnIO driver is installed
+2. Ensure `modules\SmbusI801.bin` is present
+3. Check if PawnIO driver is installed
 
 ### Colors Don't Persist After Sleep
 
-**Solution:** Keep OneClickRGB running in the system tray. It automatically restores colors after Windows wakes up.
+**Solution:** The service restores them, also with the window closed. If it does not run, click **APPLY** once.
 
 ---
 
 ## Tips
 
-1. **Start with Windows**: Enable autostart in settings to apply colors on boot
+1. **Start with Windows**: The service restores the lighting at logon. Autostart in the settings opens the window as well
 2. **Minimize to Tray**: Close button minimizes instead of exiting
 3. **Quick Access**: Use global hotkeys for fastest color changes
 4. **Save Profiles**: Save your favorite colors for quick switching

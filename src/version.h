@@ -7,8 +7,8 @@
 // Nur Praeprozessor, denn rc.exe liest diese Datei auch.
 #pragma once
 
-#define OCRGB_VERSION_MAJOR 3
-#define OCRGB_VERSION_MINOR 6
+#define OCRGB_VERSION_MAJOR 4
+#define OCRGB_VERSION_MINOR 0
 #define OCRGB_VERSION_PATCH 0
 
 #define OCRGB_TEXT2(x) #x

@@ -8,7 +8,7 @@ cd OneClickRGB
 build_native.bat
 ```
 
-Output: `build\OneClickRGB.exe`
+Output: `ausgabe\` with `OneClickRGB.exe` (window), `OneClickRGBDienst.exe` (service) and `OneClickRGBMess.exe` (measuring tool)
 
 ---
 
@@ -16,7 +16,7 @@ Output: `build\OneClickRGB.exe`
 
 ### Minimum
 - **Windows 10/11** (x64)
-- **Visual Studio Build Tools 2019 or 2022**
+- **Visual Studio Build Tools 2019 or newer** (any edition)
   - Download: https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022
   - Select: "Desktop development with C++"
 
@@ -27,118 +27,58 @@ No manual installation needed:
 
 ---
 
-## Build Options
+## What the script does
 
-### Option 1: Automated Script (Recommended)
+1. Finds the compiler with Microsoft's `vswhere` (`tools\msvc.cmd`)
+2. Compiles the device core (`src\kern`) once and links the three programs from it.
+   The window is linked without the core and without hidapi: it cannot reach a device.
+3. Copies `hidapi.dll`, `PawnIOLib.dll` and the PawnIO modules next to them
 
-```batch
-build_native.bat
-```
-
-This script:
-1. Finds Visual Studio automatically (2019 or 2022)
-2. Compiles `oneclick_rgb_complete.cpp`
-3. Copies all dependencies to `build/`
-
-### Option 2: Manual Build
-
-Open **x64 Native Tools Command Prompt** (from Start Menu -> Visual Studio):
-
-```batch
-cd OneClickRGB
-
-cl /nologo /EHsc /MD /O2 /std:c++17 /DUNICODE /D_UNICODE ^
-   /I"src" /I"dependencies/hidapi" ^
-   src/oneclick_rgb_complete.cpp ^
-   /Fe"build/OneClickRGB.exe" ^
-   /link /LIBPATH:"dependencies/hidapi" ^
-   hidapi.lib shell32.lib comctl32.lib user32.lib gdi32.lib ^
-   comdlg32.lib advapi32.lib gdiplus.lib wtsapi32.lib
-
-copy dependencies\hidapi\hidapi.dll build\
-copy dependencies\PawnIO\PawnIOLib.dll build\
-copy dependencies\PawnIO\modules\SmbusI801.bin build\
-copy src\icon.png build\
-```
+Set `OCRGB_BUILD` to build into another folder.
 
 ---
 
-## Build Output
-
-After successful build:
-
-```
-build/
-├── OneClickRGB.exe      Main application (~170 KB)
-├── hidapi.dll           USB HID library (~160 KB)
-├── PawnIOLib.dll        RAM control (~4 KB)
-├── SmbusI801.bin        SMBus module (~40 KB)
-└── icon.png             Application icon
-```
-
----
-
-## Project Structure
-
-```
-OneClickRGB/
-├── src/
-│   ├── oneclick_rgb_complete.cpp   Main application
-│   ├── themes.h                    Theme definitions
-│   ├── channel_config.h            Channel config
-│   ├── modern_ui.h                 UI components
-│   ├── OneClickRGB.ico             Icon resource
-│   └── icon.png                    PNG icon for tray
-├── dependencies/
-│   ├── hidapi/                     USB HID (bundled)
-│   └── PawnIO/                     SMBus access (bundled)
-├── portable/                       Distribution package
-├── docs/                           Documentation
-├── installer/
-│   └── OneClickRGB.iss             Inno Setup script
-└── build_native.bat                Build script
-```
-
----
-
-## Creating Distribution Package
-
-### Using install scripts
-
-The `portable/` folder contains ready-to-distribute files:
-
-```
-portable/
-├── OneClickRGB.exe
-├── hidapi.dll
-├── PawnIOLib.dll
-├── SmbusI801.bin
-├── icon.png
-├── PawnIO_setup.exe
-├── install.bat           Auto-install
-├── install_manual.bat    Interactive install
-├── uninstall.bat         Clean removal
-└── README.txt
-```
-
-### Creating ZIP
+## Tests
 
 ```batch
-powershell Compress-Archive -Path portable\* -DestinationPath OneClickRGB_v1.0_Portable.zip
+tests\run_all.cmd
 ```
+
+Nothing in there writes to hardware. It compares every byte sent to the devices with
+version 3.6.0, checks the service, the window against a test service, and that only one
+version number exists. The same script runs on GitHub for every change to `main`.
+
+---
+
+## Package and Release
+
+```batch
+powershell -ExecutionPolicy Bypass -File tools\paket.ps1
+```
+
+writes the zip, the installer (if Inno Setup 6 is installed) and `SHA256SUMS.txt` to
+`dist\<version>\`.
+
+A release:
+
+1. Set the three numbers in `src\version.h`, add the section to `CHANGELOG.md`,
+   update `README.md` and `portable\README.txt`. `tests\pruefe_version.ps1 -Release`
+   reports every place that differs.
+2. Merge to `main` and push the tag `v<version>`.
+3. GitHub builds, tests and packs, then creates a **draft** release. Publish it by hand.
 
 ---
 
 ## Troubleshooting
 
-### "cl is not recognized"
-Run from **x64 Native Tools Command Prompt**, not regular cmd
+### No C++ compiler found
+Install the Build Tools with "Desktop development with C++"; the script finds them in any folder
 
 ### PowerShell start command fails
 In PowerShell, run executables from current folder with `./` or `.\\`:
 
 ```powershell
-cd build
+cd ausgabe
 .\OneClickRGB.exe
 ```
 
@@ -155,28 +95,8 @@ Ensure `hidapi.dll` is next to the exe
 
 ## Compiler Warnings
 
-The following warnings are expected and harmless:
+Expected and harmless:
 
 - `C4005: UNICODE macro redefinition` - Intentional, ensures Unicode build
 - `C4996: sprintf unsafe` - Legacy code, works correctly
 - `C4244: conversion from LRESULT to int` - Windows API quirk
-
----
-
-## Development
-
-### Source Files
-
-| File | Description |
-|------|-------------|
-| `oneclick_rgb_complete.cpp` | Main application, all features |
-| `themes.h` | Dark/Light/Colorblind themes |
-| `channel_config.h` | Per-channel color correction |
-| `modern_ui.h` | Custom UI components |
-
-### Building Debug Version
-
-```batch
-cl /nologo /EHsc /MDd /Od /Zi /std:c++17 /DUNICODE /D_UNICODE ^
-   ... (same as release, add /Zi for debug symbols)
-```

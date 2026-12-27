@@ -2,7 +2,7 @@
 
 **Lightweight RGB controller for Windows** - Control all your RGB devices with one unified interface.
 
-[![Build Status](https://github.com/beastwareteam/OneClickRGB/workflows/Build/badge.svg)](https://github.com/beastwareteam/OneClickRGB/actions)
+[![Build Status](https://github.com/beastwareteam/OneClickRGB/actions/workflows/build.yml/badge.svg)](https://github.com/beastwareteam/OneClickRGB/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-blue.svg)]()
 
@@ -36,10 +36,12 @@ More pictures in the [visual guide](docs/GUIDE.md).
 - **System Tray** - Quick access to presets and power controls
 - **Global Hotkeys** - Change colors without switching windows
 - **Standby Recovery** - Automatic RGB restore after Windows sleep/resume
+- **Background Service** - Holds the lighting while the window is closed; the window itself runs without administrator rights
+- **Local Interface** - Other programs can set the lighting through a local pipe, see [docs/Dienst_Schnittstelle.md](docs/Dienst_Schnittstelle.md)
 - **Themes** - Dark, Light, and Colorblind-friendly modes
 - **Tooltips** - Hover over any control for help
 - **Accessibility** - Full keyboard navigation (Tab, Enter, Arrow keys)
-- **No Dependencies** - Single executable, no runtime installation needed
+- **No Runtime Installation** - Runs on a plain Windows, no Visual C++ package needed
 - **Modern UI** - GDI+ rendered with shadows and rounded corners
 
 ---
@@ -71,10 +73,10 @@ did not check.
 
 - **OS**: Windows 10 (1809+), Windows 11
 - **Architecture**: x64 only
-- **Privileges**: Administrator **required** - the manifest requests elevation.
-  HID access and the SMBus driver do not work without it.
+- **Privileges**: The window runs as a normal user. Windows asks for administrator
+  rights once, on the first APPLY, to set up the service that talks to the devices.
 - **G.Skill RAM**: needs the PawnIO driver (`PawnIO_setup.exe`, once) plus
-  `SmbusI801.bin`. Intel I801 chipsets are covered by the shipped module;
+  `modules\SmbusI801.bin`. Intel I801 chipsets are covered by the shipped module;
   other chipsets need the matching module from `dependencies/PawnIO/modules/`.
 - **Untested hardware**: devices not in the table above are not addressed at
   all - the app does not probe unknown vendors.
@@ -83,15 +85,20 @@ did not check.
 
 ## Installation
 
-### Option 1: Portable Package
+### Option 1: Installer
 
-1. Download `OneClickRGB_v3.6.0_Portable.zip` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases)
+Download `OneClickRGB_Setup_4.0.0.exe` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases) and run it. It installs to Program Files; a desktop icon and the PawnIO driver for G.Skill RAM are optional.
+
+### Option 2: Portable Package
+
+1. Download `OneClickRGB_v4.0.0_Portable.zip` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases)
 2. Extract to any folder
-3. Run `install.bat` as Administrator (or just run `OneClickRGB.exe` directly)
+3. Start `OneClickRGB.exe`, pick a colour and click APPLY. Windows asks once for administrator rights and the service is set up in `Program Files\OneClickRGB`.
+4. Only for G.Skill RAM: run `PawnIO_setup.exe` once
 
-### Option 2: Installer
+To remove the service again, run `OneClickRGBDienst.exe --entfernen` from the extracted folder as administrator, then delete the folder.
 
-Download `OneClickRGB_Setup_3.6.0.exe` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases) and run it. Installs to Program Files, optional desktop icon and autostart.
+Both downloads are listed with their checksums in `SHA256SUMS.txt`. They are not code-signed, so Windows SmartScreen may warn on the first start.
 
 ### Option 3: Build from Source
 
@@ -111,16 +118,15 @@ See [BUILD.md](BUILD.md) for detailed instructions.
 
 ```
 OneClickRGB/
-├── OneClickRGB.exe     790 KB   Main application
-├── hidapi.dll          159 KB   USB HID library
-├── PawnIOLib.dll         4 KB   SMBus interface (G.Skill RAM)
-├── SmbusI801.bin        40 KB   Intel SMBus module
-├── icon.png            193 KB   Application icon
-├── PawnIO_setup.exe    3.1 MB   Driver installer (run once)
-├── install.bat                  Automatic installation
-├── install_manual.bat           Interactive installation
-├── uninstall.bat                Clean removal
-└── README.txt                   Quick reference
+├── OneClickRGB.exe         The window
+├── OneClickRGBDienst.exe   The service, the only part that writes to devices
+├── OneClickRGBMess.exe     Measuring and test tool for development
+├── hidapi.dll              USB HID library
+├── PawnIOLib.dll           SMBus interface (G.Skill RAM)
+├── modules/                PawnIO modules, one per SMBus controller
+├── PawnIO_setup.exe        Driver installer (run once, G.Skill RAM only)
+├── LICENSE
+└── README.txt              Quick reference
 ```
 
 ---
@@ -173,62 +179,32 @@ Settings are stored in `%APPDATA%\OneClickRGB\`:
 
 | File | Description |
 |------|-------------|
-| `app_settings.cfg` | Window position, language, theme |
+| `config.json` | Lighting: colour, effects, devices, channels |
+| `fenster.json` | Window position, language, theme |
 | `profiles/*.json` | Saved color profiles |
 
 ---
 
 ## Version History
 
-### v3.6 (Current)
-- Fixed the three colour rows: value labels no longer pile digits on top of each other
-- Fixed the sliders: the filled track follows a programmatic position change
-- Preset button glow halved
-- Version aligned across binary, resource and installer (3.6.0)
-- Screenshots refreshed, hotkey tables corrected against the code
-
-### v3.5
-- Info tooltips on all controls
-- Theme system (Dark/Light/Colorblind)
-- Keyboard accessibility
-- Live RGB value display
-- Portable package with installers
-- Repository cleanup
-
-### v3.4
-- Production-ready build system
-- Fixed RAM control (relative paths)
-- One-click build script
-
-### v3.3
-- Global hotkeys
-- Window position memory
-- System tray improvements
-
-### v3.2
-- Standby/resume detection
-- HID reset on wake
-- Power menu in tray
-
-See [ROADMAP.md](ROADMAP.md) for planned features.
+See [CHANGELOG.md](CHANGELOG.md). Planned features are in [ROADMAP.md](ROADMAP.md).
 
 ---
 
 ## Troubleshooting
 
 ### "Device not found"
-- Run as Administrator
+- Click APPLY once and allow the administrator prompt; without the service nothing reaches the devices
 - Check if device is connected
 - Some devices need specific USB ports
 
 ### "RAM not detected"
 - Run `PawnIO_setup.exe` once as Administrator
 - Restart PC after driver installation
-- Check `PawnIOLib.dll` and `SmbusI801.bin` are present
+- Check `PawnIOLib.dll` and `modules\SmbusI801.bin` are present
 
 ### "Colors don't persist after sleep"
-- Enable "Autostart" in settings
-- App must be running (system tray)
+- The service restores them. It starts at logon; check the task "OneClickRGB Dienst" in Windows Task Scheduler
 
 ---
 
@@ -236,11 +212,12 @@ See [ROADMAP.md](ROADMAP.md) for planned features.
 
 ```
 src/
-├── oneclick_rgb_complete.cpp   Main application (all-in-one)
-├── themes.h                    Theme definitions
-├── channel_config.h            Channel configuration
-├── modern_ui.h                 UI components
-└── OneClickRGB.ico/rc/res      Resources
+├── oneclick_rgb_complete.cpp   The window
+├── kern/                       Device protocols, the only code that writes to devices
+├── dienst/                     Service, pipe, scheduled task
+├── mess/                       Measuring and test tool
+├── themes.h, modern_ui.h       Look of the window
+└── version.h                   The one version number
 ```
 
 ---

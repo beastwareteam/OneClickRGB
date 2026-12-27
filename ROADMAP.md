@@ -1,49 +1,15 @@
 # OneClickRGB Roadmap
 
-## Current Version: 3.4
+What is already there is listed in [CHANGELOG.md](CHANGELOG.md).
 
-### Completed Features ✅
+## Planned
 
-- [x] Native Win32 GUI (no Qt dependency)
-- [x] ASUS Aura Mainboard control (8 channels, 60 LEDs each)
-- [x] SteelSeries mouse support
-- [x] EVision keyboard with effects (Static, Breathing, Wave, Rainbow, etc.)
-- [x] G.Skill RAM RGB control via SMBus
-- [x] Profile save/load system
-- [x] System tray with quick color presets
-- [x] Global hotkeys (Ctrl+Alt+1-4, 0, Space)
-- [x] Standby/resume detection with auto-reset
-- [x] Power menu (Standby, Shutdown, Restart)
-- [x] Bilingual UI (EN/DE)
-- [x] Dark theme
-- [x] One-click build system
-- [x] Bundled dependencies (no installation needed)
-- [x] Modern UI with rounded buttons (GDI+ rendered)
-- [x] Button hover effects with mouse tracking
-- [x] Accent styling for primary actions
-
----
-
-## Next Release: v3.5
-
-### Planned Features
-
-- [ ] **Installer** - Inno Setup based installer with uninstall support
-- [ ] **Autostart toggle** - Easy enable/disable in settings
+### Smaller Improvements
 - [ ] **Tray icon tooltip** - Show current color/profile
 - [ ] **Custom hotkey configuration** - User-definable shortcuts
-
-### Bug Fixes
-
-- [ ] Window resize edge detection improvement
-- [ ] Better error messages when devices not found
 - [ ] USB reconnection handling
 
----
-
-## Future Versions
-
-### Hardware Support (v4.0)
+### Hardware Support
 - [ ] Corsair devices (iCUE protocol)
 - [ ] Razer devices (Chroma SDK)
 - [ ] NZXT devices (HUE 2, Kraken)
@@ -51,13 +17,13 @@
 - [ ] MSI Mystic Light
 - [ ] More RAM vendors (Corsair, Kingston)
 
-### Advanced Effects (v4.1)
+### Advanced Effects
 - [ ] Audio-reactive mode
 - [ ] Screen color sync (ambient light)
 - [ ] Temperature-based colors
 - [ ] Custom effect editor
 
-### Platform Support (v5.0)
+### Platform Support
 - [ ] Linux support (libusb)
 - [ ] macOS support (IOKit)
 - [ ] CLI-only mode
@@ -88,7 +54,7 @@
 | Architecture | x64 | x64 |
 | RAM | 50 MB | 100 MB |
 | Disk | 5 MB | 10 MB |
-| Privileges | User | Administrator |
+| Privileges | User, administrator once for setup | |
 
 ---
 
@@ -103,35 +69,3 @@ Help wanted for:
 
 See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for guidelines.
 
----
-
-## Version History
-
-### v3.4 (Current)
-- Production-ready build system
-- Fixed RAM control paths
-- Repository cleanup
-- One-click build script
-
-### v3.3
-- Global hotkeys
-- Window position memory
-
-### v3.2
-- Standby/resume detection
-- HID reset on wake
-
-### v3.1
-- Modern dark UI
-- Custom titlebar
-
-### v3.0
-- GDI+ graphics rewrite
-- Channel configuration
-
-### v2.0
-- Multi-device support
-- Profile system
-
-### v1.0
-- Initial release

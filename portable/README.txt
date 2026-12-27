@@ -1,87 +1,52 @@
-OneClickRGB v3.6.0
+OneClickRGB v4.0.0
 ==================
 
 INHALT
 ------
-OneClickRGB.exe    - Hauptanwendung
-hidapi.dll         - HID-Kommunikation (ASUS Aura, Tastatur)
-PawnIOLib.dll      - SMBus-Treiber-Interface (G.Skill RAM)
-SmbusI801.bin      - Intel SMBus Controller Modul
-icon.png           - Anwendungsicon
-PawnIO_setup.exe   - PawnIO Treiber-Installer
-
-install.bat        - Automatische Installation
-install_manual.bat - Interaktive Installation mit Optionen
-uninstall.bat      - Deinstallation
+OneClickRGB.exe        Das Fenster
+OneClickRGBDienst.exe  Der Dienst, er spricht mit den Geräten
+OneClickRGBMess.exe    Mess- und Testwerkzeug für die Entwicklung
+hidapi.dll             USB-Geräte (ASUS Aura, Tastatur, Maus)
+PawnIOLib.dll          Arbeitsspeicher (G.Skill)
+modules\               Bausteine für PawnIO
+PawnIO_setup.exe       PawnIO-Treiber, nur für G.Skill nötig
 
 
-INSTALLATION
-------------
-Option 1 - Automatisch:
-  Rechtsklick auf "install.bat" -> "Als Administrator ausfuehren"
+EINRICHTEN
+----------
+1. Alle Dateien zusammen in einen Ordner entpacken.
+2. OneClickRGB.exe starten, Farbe wählen, APPLY klicken.
+   Windows fragt einmal nach Administratorrechten: dabei wird der Dienst nach
+   "Programme\OneClickRGB" kopiert und startet künftig mit der Anmeldung.
+3. Nur für G.Skill-Arbeitsspeicher: PawnIO_setup.exe einmal ausführen und den
+   Rechner neu starten.
 
-Option 2 - Manuell/Interaktiv:
-  Rechtsklick auf "install_manual.bat" -> "Als Administrator ausfuehren"
-
-Option 3 - Portabel:
-  Ordner an beliebige Stelle kopieren
-  PawnIO_setup.exe einmalig als Admin ausfuehren
-  OneClickRGB.exe starten
-
-
-DEINSTALLATION
---------------
-  Rechtsklick auf "uninstall.bat" -> "Als Administrator ausfuehren"
+Ein älteres OneClickRGB vorher beenden. Sein Autostart über die
+Aufgabenplanung wird dabei abgeschaltet, nicht gelöscht.
 
 
-UNTERSTUTZTE HARDWARE
----------------------
-- ASUS Aura Mainboard RGB (USB HID)
-- EVision Tastatur RGB (USB HID)
-- G.Skill Trident Z5 RGB DDR5 (SMBus)
+ENTFERNEN
+---------
+In diesem Ordner eine Eingabeaufforderung als Administrator öffnen:
+  OneClickRGBDienst.exe --entfernen
+Danach den Ordner löschen. Die Einstellungen liegen in %APPDATA%\OneClickRGB.
 
 
-SYSTEMANFORDERUNGEN
--------------------
-- Windows 10/11 (64-bit)
-- Admin-Rechte (fuer volle Funktionalitaet)
-
-
-EINSTELLUNGEN
--------------
-Werden automatisch gespeichert in:
-  %APPDATA%\OneClickRGB\app_settings.cfg
-  %APPDATA%\OneClickRGB\profiles\
-
-
-TASTENKURZEL
-------------
-Tab          - Navigation zwischen Controls
-Enter/Space  - Button/Checkbox aktivieren
-Pfeiltasten  - Slider anpassen
-
-
-THEMES
+GERÄTE
 ------
-Dark / Light / Colorblind
-Umschalten mit Theme-Button (Sonnensymbol)
+- ASUS Aura Mainboard (USB)
+- EVision-Tastatur mit Kante (USB)
+- SteelSeries Rival 600 (USB)
+- G.Skill Trident Z5 RGB und Neo (über PawnIO)
+
+Windows 10 oder 11, 64 Bit.
 
 
-FEHLERBEHEBUNG
---------------
-G.Skill RAM wird nicht erkannt:
-  -> PawnIO_setup.exe als Admin ausfuehren
-  -> PC neu starten
+WENN ETWAS NICHT GEHT
+---------------------
+Kein Gerät reagiert:
+  APPLY klicken und die Frage von Windows bestätigen.
+Arbeitsspeicher wird nicht erkannt:
+  PawnIO_setup.exe ausführen und den Rechner neu starten.
 
-ASUS RGB funktioniert nicht:
-  -> Als Administrator starten
-  -> USB-Verbindung pruefen
-
-Programm startet nicht:
-  -> Alle DLL-Dateien im gleichen Ordner?
-  -> Visual C++ Redistributable installiert?
-
-
----
-(c) 2024-2025 OneClickRGB
-https://github.com/yourusername/OneClickRGB
+https://github.com/beastwareteam/OneClickRGB

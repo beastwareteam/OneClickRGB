@@ -24,8 +24,8 @@ Include in your report:
 
 | Version | Release Date | End of Life | Status |
 |---------|-------------|-------------|--------|
-| 1.x | 2026-03-19 | 2027-03-19 | ✅ Active |
-| 0.x | 2024-01-01 | 2024-06-01 | ❌ EOL |
+| 4.x | 2026-12 | - | ✅ Active |
+| older | | | ❌ EOL |
 
 **Security Updates:** Only the latest version receives security updates.
 
@@ -63,25 +63,22 @@ OneClickRGB implements the following security measures:
 
 ### 1. Hardware Communication
 OneClickRGB directly communicates with USB devices. This requires:
-- Administrative/root privileges
+- Administrator rights for the service `OneClickRGBDienst.exe`, the only part that writes to devices
 - Valid USB HID permissions
 - Trusted device firmware
 
 ### 2. User Permissions
-- Windows: Administrator access recommended
-- Linux: udev rules or sudo
-- macOS: May require security approval
+- The window runs without administrator rights
+- The service accepts requests only from the same computer (local pipe) and checks every field
+- The service runs from `Program Files`, where programs without administrator rights cannot replace it
 
 ### 3. Module Loading
-Community modules are loaded dynamically. We recommend:
-- Only install modules from trusted sources
-- Review module code before installation
-- Run in sandboxed environment if untrusted
+The service loads the PawnIO modules from its own folder. Only use the modules shipped with a release.
 
 ## Security Recommendations for Users
 
 1. **Keep Updated**: Always use the latest version
-2. **Verify Downloads**: Check file hashes on releases
+2. **Verify Downloads**: Compare the file with `SHA256SUMS.txt` of the release
 3. **Review Source**: Only use official repositories
 4. **Report Issues**: Use secure reporting channel above
 5. **Review Code**: Open-source allows security audit
@@ -106,5 +103,4 @@ We commit to transparency regarding security:
 
 ---
 
-**Last Updated:** 2026-03-19  
-**Next Review:** 2026-06-19
+**Last Updated:** 2026-12-27

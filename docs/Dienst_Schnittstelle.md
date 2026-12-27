@@ -55,7 +55,7 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 
     {"v":1,"befehl":"setzen","farbe":"#0022FF"}
 
-    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"3.6.0",
+    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.0.0",
      "farbe":"#0022FF","helligkeit":4,"tempo":2,"tastatur":"static","kante":"static",
      "an":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
      "ergebnis":{"aura":"gesendet","maus":"gesendet","tastatur":"bestaetigt","kante":"bestaetigt","ram":"gesendet"}}
