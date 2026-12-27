@@ -75,6 +75,12 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}
 [UninstallRun]
 Filename: "{app}\{#Dienst}"; Parameters: "--entfernen --auch-daten"; Flags: runhidden waituntilterminated; RunOnceId: "DienstEntfernen"
 
+[UninstallDelete]
+; Ordner, die es vor der Installation schon gab, etwa von der Dienst-Kopie aus 4.0.0,
+; laesst Inno sonst leer zurueck.
+Type: dirifempty; Name: "{app}\modules"
+Type: dirifempty; Name: "{app}"
+
 [Code]
 // Ein laufender Dienst haelt seine Dateien fest und liefe sonst alt weiter. Das
 // naechste APPLY richtet ihn aus der neuen Fassung wieder ein.

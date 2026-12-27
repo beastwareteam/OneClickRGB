@@ -100,7 +100,8 @@ Remove-Item "$alt\fenster.json"
 $rc = Rufe "$port\OneClickRGBDienst.exe" '--einrichten'
 Pruefe 'zurueck in den ersten Ordner' ($rc -eq 0 -and (Wohin) -like "$port\*" -and (Farbe "$port\daten\config.json") -eq '44,55,66') $rc
 $rc = Rufe "$ziel\unins000.exe" $still
-Pruefe 'und beim Entfernen' ($rc -eq 0 -and (Bis { -not (Test-Path $ziel) }) -and (Laeufer) -eq 1 -and (Wohin) -like "$port\*") $rc
+Pruefe 'und beim Entfernen' ($rc -eq 0 -and (Laeufer) -eq 1 -and (Wohin) -like "$port\*") "$rc, laeuft: $(Laeufer), $(Wohin)"
+Pruefe 'der Programmordner ist auch dann weg, wenn es ihn vorher schon gab' (Bis { -not (Test-Path $ziel) }) ("Rest: " + ((Get-ChildItem $ziel -Recurse -Force -ErrorAction SilentlyContinue).FullName -join ', '))
 $rc = Rufe "$port\OneClickRGBDienst.exe" '--entfernen'
 Pruefe 'Portable entfernen' ($rc -eq 0 -and (Bis { (Laeufer) -eq 0 }) -and -not (Aufgabe)) $rc
 Pruefe 'ihre Einstellungen bleiben im Ordner' ((Farbe "$port\daten\config.json") -eq '44,55,66')
