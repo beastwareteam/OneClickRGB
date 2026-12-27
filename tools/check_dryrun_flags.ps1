@@ -58,6 +58,17 @@ $workDir = Join-Path ([IO.Path]::GetTempPath()) ("OneClickRGB_dryrun_" + [Guid]:
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 $logPath = Join-Path $workDir "debug.log"
 
+# Die Berichte landen dort, wo auch echte Messungen liegen. Was schon da ist,
+# wird beiseitegelegt und am Ende zurueckgestellt - ein Prueflauf darf keine
+# Messung durch "DRY RUN" ersetzen.
+$vorher = Join-Path $workDir 'vorher'
+New-Item -ItemType Directory -Force -Path $vorher | Out-Null
+function Stelle-BerichteZurueck {
+    Get-ChildItem $docsDir -File -Filter *.txt -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -in $script:eigene } | Remove-Item -Force
+    Get-ChildItem $vorher -File | Copy-Item -Destination $docsDir -Force
+}
+
 Write-Host "Exe      : $Exe"
 Write-Host "Reports  : $docsDir"
 Write-Host "Arbeitsdir/Log: $workDir"
@@ -271,8 +282,15 @@ $cases = @(
        LogMatch = '\[powerinfo\].*inventarisiert' }
 )
 
+$eigene = @($cases | Where-Object { $_.Report } | ForEach-Object { $_.Report }) + 'kbmode_probe.txt', 'kbdump.txt' | Sort-Object -Unique
+foreach ($n in $eigene) {
+    $q = Join-Path $docsDir $n
+    if (Test-Path $q) { Copy-Item $q $vorher }
+}
+
 $fail = 0
 $pass = 0
+try {
 
 function Test-Case($c) {
     $reportPath = if ($c.Report) { Join-Path $docsDir $c.Report } else { $null }
@@ -452,6 +470,8 @@ try {
     $held.ReleaseMutex()
     $held.Dispose()
 }
+
+} finally { Stelle-BerichteZurueck }
 
 Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
 
