@@ -22,7 +22,7 @@
     alten strstr-Matching hat es das getan.
 
     Aufruf:  .\tools\check_dryrun_flags.ps1
-             .\tools\check_dryrun_flags.ps1 -Exe .\build\OneClickRGB.exe
+             .\tools\check_dryrun_flags.ps1 -Exe .\ausgabe\OneClickRGB.exe
 #>
 
 [CmdletBinding()]
@@ -36,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if ([string]::IsNullOrWhiteSpace($Exe)) {
-    $Exe = Join-Path $scriptDir "..\build\OneClickRGB.exe"
+    $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGB.exe"
 }
 
 if (-not (Test-Path $Exe)) {

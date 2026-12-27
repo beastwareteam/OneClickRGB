@@ -30,10 +30,10 @@ if errorlevel 1 (
 echo [3/3] Starting Aura-only mode...
 if "%PROFILE%"=="" (
     echo Command: OneClickRGB.exe --only-aura
-    start "" "%~dp0build\OneClickRGB.exe" --only-aura
+    start "" "%~dp0ausgabe\OneClickRGB.exe" --only-aura
 ) else (
     echo Command: OneClickRGB.exe --only-aura --profile=%PROFILE%
-    start "" "%~dp0build\OneClickRGB.exe" --only-aura --profile=%PROFILE%
+    start "" "%~dp0ausgabe\OneClickRGB.exe" --only-aura --profile=%PROFILE%
 )
 
 echo.

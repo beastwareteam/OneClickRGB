@@ -42,16 +42,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if not exist "%SCRIPT_DIR%build\OneClickRGB.exe" (
-    echo ERROR: build\OneClickRGB.exe not found after build.
-    echo ERROR: build\OneClickRGB.exe not found >> "%LOG_FILE%"
+if not exist "%SCRIPT_DIR%ausgabe\OneClickRGB.exe" (
+    echo ERROR: ausgabe\OneClickRGB.exe not found after build.
+    echo ERROR: ausgabe\OneClickRGB.exe not found >> "%LOG_FILE%"
     pause
     exit /b 1
 )
 
 echo [3/3] Starting Edge-only mode...
 echo Command: OneClickRGB.exe --switch-test=edge
-"%SCRIPT_DIR%build\OneClickRGB.exe" --switch-test=edge >> "%LOG_FILE%" 2>&1
+"%SCRIPT_DIR%ausgabe\OneClickRGB.exe" --switch-test=edge >> "%LOG_FILE%" 2>&1
 set TEST_EXIT=%ERRORLEVEL%
 
 echo.

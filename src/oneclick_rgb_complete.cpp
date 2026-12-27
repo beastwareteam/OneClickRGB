@@ -58,6 +58,7 @@
 #include <uxtheme.h>
 #include <dwmapi.h>
 #include "hidapi.h"
+#include "version.h"         // die eine Versionsangabe
 #include "channel_config.h"
 #include "app_config.h"
 #include "themes.h"
@@ -231,8 +232,8 @@ static void UpdateHoverFlag(HWND hWnd, bool& flag) {
 //=============================================================================
 
 #define APP_NAME L"OneClickRGB"
-#define APP_VERSION L"3.6.0"
-#define APP_VERSION_A "3.6.0"  // ANSI version for resources
+#define APP_VERSION   OCRGB_VERSION_TEXT_W
+#define APP_VERSION_A OCRGB_VERSION_TEXT  // ANSI version for resources
 
 // Layout constants (responsive)
 #define WINDOW_WIDTH 640

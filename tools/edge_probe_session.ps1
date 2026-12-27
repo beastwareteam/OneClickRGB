@@ -42,7 +42,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-if ([string]::IsNullOrWhiteSpace($Exe)) { $Exe = Join-Path $scriptDir "..\build\OneClickRGB.exe" }
+if ([string]::IsNullOrWhiteSpace($Exe)) { $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGB.exe" }
 if (-not (Test-Path $Exe)) {
     Write-Host "Executable nicht gefunden: $Exe" -ForegroundColor Red
     exit 1

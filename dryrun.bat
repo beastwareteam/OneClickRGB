@@ -29,7 +29,7 @@ echo Build successful.
 
 REM Start with --dry-run flag (no hardware communication)
 echo [3/4] Starting application (DRY RUN mode)...
-start "" "%~dp0build\OneClickRGB.exe" --dry-run
+start "" "%~dp0ausgabe\OneClickRGB.exe" --dry-run
 
 REM Screenshot (unless --no-screenshot)
 if "%1"=="--no-screenshot" (
@@ -45,7 +45,7 @@ echo ================================================
 echo Dry Run Complete
 echo ================================================
 echo.
-echo App running: build\OneClickRGB.exe
+echo App running: ausgabe\OneClickRGB.exe
 if not "%1"=="--no-screenshot" (
     echo Screenshot: docs\screenshots\02_main_window.png
 )

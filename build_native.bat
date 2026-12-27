@@ -79,7 +79,11 @@ if errorlevel 1 (
 REM Set paths relative to script location
 set ROOT_DIR=%~dp0
 set SRC_DIR=%ROOT_DIR%src
-set BUILD_DIR=%ROOT_DIR%build
+REM Ziel ist ausgabe\, nicht mehr build\: dort vererben sich die Schreibrechte
+REM nicht auf neue Dateien, der Compiler scheitert dann mit "Permission denied".
+REM OCRGB_BUILD waehlt einen anderen Zielordner.
+set BUILD_DIR=%ROOT_DIR%ausgabe
+if defined OCRGB_BUILD set BUILD_DIR=%OCRGB_BUILD%
 set DEP_DIR=%ROOT_DIR%dependencies
 
 REM Create build directory

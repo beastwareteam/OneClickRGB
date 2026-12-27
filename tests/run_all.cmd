@@ -35,15 +35,15 @@ echo.
 echo ################################################
 echo # 3/4  Build
 echo ################################################
-REM Eine laufende OneClickRGB.exe sperrt die Ausgabedatei - erst beenden.
-powershell -NoProfile -Command "Stop-Process -Name OneClickRGB -Force -ErrorAction SilentlyContinue" >nul 2>&1
+REM Das laufende OneClickRGB wird nicht mehr beendet: es kommt aus einem anderen
+REM Ordner und sperrt ausgabe\ nicht.
 REM Zusaetzlich das alte .obj wegwerfen. Selbst ohne laufende Instanz scheitert
 REM cl.exe sonst gelegentlich mit "Permission denied" auf
 REM build\oneclick_rgb_complete.obj; loeschen laesst sich die Datei aber immer,
 REM und ein Neuaufbau kostet nichts, weil es hier nur eine Uebersetzungseinheit
 REM gibt. Ein Build, der an einer gesperrten Zwischen-Datei haengt, wuerde sonst
 REM als "Testfehler" durchgehen.
-del /f /q "%~dp0..\build\oneclick_rgb_complete.obj" >nul 2>&1
+del /f /q "%~dp0..\ausgabe\oneclick_rgb_complete.obj" >nul 2>&1
 call "%~dp0..\build_native.bat" >"%~dp0build\build.log" 2>&1
 if errorlevel 1 (
     echo [FAIL] Build fehlgeschlagen - siehe tests\build\build.log
@@ -57,7 +57,7 @@ echo.
 echo ################################################
 echo # 4/4  Dry-Run-Wache am fertigen Binary
 echo ################################################
-if not exist "%~dp0..\build\OneClickRGB.exe" (
+if not exist "%~dp0..\ausgabe\OneClickRGB.exe" (
     echo [SKIP] kein Binary vorhanden
     set /a FAIL+=1
 ) else (

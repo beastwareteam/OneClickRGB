@@ -38,6 +38,7 @@
 *.dwo
 
 # Build output
+ausgabe/
 build/
 build - Kopie/
 dist/

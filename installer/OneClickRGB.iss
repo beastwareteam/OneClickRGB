@@ -2,7 +2,11 @@
 ; https://jrsoftware.org/isinfo.php
 
 #define MyAppName "OneClickRGB"
-#define MyAppVersion "3.6.0"
+; Die Version steht in src\version.h. Der Aufruf reicht sie herein:
+;   ISCC /DMyAppVersion=x.y.z installer\OneClickRGB.iss
+#ifndef MyAppVersion
+  #error MyAppVersion fehlt: ISCC mit /DMyAppVersion=... aus src\version.h aufrufen
+#endif
 #define MyAppPublisher "OneClickRGB"
 #define MyAppURL "https://github.com/yourusername/OneClickRGB"
 #define MyAppExeName "OneClickRGB.exe"
@@ -39,7 +43,7 @@ Name: "autostart"; Description: "Start with Windows"; GroupDescription: "Startup
 
 [Files]
 ; Main executable
-Source: "..\build\OneClickRGB.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\ausgabe\OneClickRGB.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Qt DLLs (adjust paths based on your Qt installation)
 Source: "..\build\Release\Qt6Core.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
