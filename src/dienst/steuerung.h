@@ -7,6 +7,7 @@
 #include "kern/geraete.h"
 
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <string>
 #include <thread>
@@ -17,6 +18,7 @@ public:
         bool     trocken   = false;  // kein Write an Geraete
         bool     dateien   = true;   // Einstellungen lesen und speichern
         unsigned abstandMs = 250;    // Mindestabstand zweier Anwendungen
+        size_t   zeilen    = 100;    // so viele Meldungen bleiben abrufbar
     };
 
     explicit Steuerung(Optionen o);
@@ -41,9 +43,20 @@ private:
     json Setzen(const json& a);
     json Stand();
     json Liste();
+    json Einstellungen();
+    json EinKanal(int n);
+    json Kanal(const json& a);
+    json TastenLesen(const json& a);
+    json TastenSetzen(const json& a);
+    json LiesTasten(std::unique_lock<std::mutex>& l);
+    json Meldungen(const json& a);
     json WarteUndAntworte(std::unique_lock<std::mutex>& l, unsigned long long gen, bool warten);
     unsigned long long Wuensche();  // Aufrufer haelt m_
     bool Erlaubt();
+    void Geaendert();               // Aufrufer haelt m_
+    void Speichere(std::unique_lock<std::mutex>& l);
+    void Notiere(const wchar_t* text);
+    struct Allein;
     void Schleife();
 
     Optionen  opt_;
@@ -54,11 +67,18 @@ private:
     std::condition_variable cv_;
     Lichtstand              stand_;
     Anwendebefund           befund_;
-    unsigned long long      wunsch_ = 0, fertig_ = 0;
+    AsusHardwareConfig      board_;
+    std::vector<kblayout::Key> tasten_;   // zuletzt vom Geraet gelesen
+    unsigned long long      wunsch_ = 0, fertig_ = 0, aenderung_ = 0;
     ULONGLONG               zuletzt_ = 0;
     bool                    reset_ = false, schlaeft_ = false, ende_ = false, schmutzig_ = false,
                             anwendet_ = false;
     double                  marken_ = 0;
     ULONGLONG               markenZeit_ = 0;
     std::thread             arbeiter_;
+
+    // Was der Kern zu sagen hatte. Eigene Sperre: er meldet aus jedem Faden.
+    std::mutex              zeilenM_;
+    std::deque<std::string> zeilen_;
+    unsigned long long      zeilenBis_ = 0, zeilenAb_ = 1;
 };

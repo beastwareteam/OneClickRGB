@@ -189,6 +189,120 @@ static void ListeUndEnde() {
     CHECK(!ende); CHECK(Tu(s, "\"befehl\":\"beenden\"")["ok"] == true); CHECK(ende);
 }
 
+static void Kanaele() {
+    Anfang(); Steuerung s(Optionen()); s.Start();
+    json r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\"");
+    const auto vorher = r["nummer"].get<unsigned long long>();
+    r = Tu(s, "\"befehl\":\"einstellungen\"");
+    CHECK(r["ok"] == true); CHECK(r["kanaele"].size() == 8); CHECK(r["board"]["erkannt"] == true);
+    CHECK(r["kanaele"][0]["vorhanden"] == true); CHECK(r["kanaele"][0]["leds"].get<int>() > 0);
+    CHECK(r["kanaele"][1]["an"] == true); CHECK(r["kanaele"][1]["farbe"].is_null()); CHECK(r["tasten_modus"].is_null());
+
+    Writes(); NeuZaehlen();
+    r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"farbe\":\"#0A0B0C\",\"korrektur\":{\"g\":50}");
+    CHECK(r["ok"] == true); CHECK(r["gesendet"] == true); CHECK(Writes() > 0);
+    CHECK(r["kanal"]["farbe"] == "#0A0B0C"); CHECK(r["kanal"]["korrektur"]["g"] == 50); CHECK(r["kanal"]["korrektur"]["r"] == 100);
+    CHECK(r["nummer"].get<unsigned long long>() > vorher);
+    // Nur dieser Kanal; die uebrigen folgen weiter der gemeinsamen Farbe.
+    r = Tu(s, "\"befehl\":\"einstellungen\"");
+    CHECK(r["kanaele"][1]["farbe"] == "#0A0B0C"); CHECK(r["kanaele"][0]["farbe"].is_null());
+
+    Writes(); NeuZaehlen();
+    r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"an\":false,\"zeigen\":false");
+    CHECK(r["kanal"]["an"] == false); CHECK(r["kanal"]["farbe"] == "#0A0B0C"); CHECK(r["gesendet"] == false); CHECK(Writes() == 0);
+    r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"an\":true,\"farbe\":null");
+    CHECK(r["kanal"]["farbe"].is_null());
+
+    // Ausgeschaltet: gemerkt, aber dunkel.
+    Tu(s, "\"befehl\":\"aus\""); Writes(); NeuZaehlen();
+    r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":2,\"farbe\":\"#FFFFFF\"");
+    CHECK(r["ok"] == true); CHECK(r["gesendet"] == false); CHECK(r["aus"] == true); CHECK(Writes() == 0);
+
+    for (const char* u : {"", "\"nummer\":8", "\"nummer\":-1", "\"nummer\":\"1\"", "\"nummer\":1,\"korrektur\":{\"r\":201}",
+                          "\"nummer\":1,\"korrektur\":{\"x\":1}", "\"nummer\":1,\"korrektur\":5", "\"nummer\":1,\"farbe\":7",
+                          "\"nummer\":1,\"an\":0,\"farbe\":\"#111111\""}) {
+        std::string z = "\"befehl\":\"kanal\""; if (*u) z += std::string(",") + u;
+        const json w = Tu(s, z); if (!Fehler(w, "ungueltig")) printf("  nicht abgewiesen: %s\n", u);
+        CHECK(Fehler(w, "ungueltig"));
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    CHECK(Tu(s, "\"befehl\":\"einstellungen\"")["kanaele"][1]["farbe"].is_null());
+
+    // Im Schlaf spricht kein Befehl mit einem Geraet. Geweckt geht es sofort weiter.
+    s.Schlafen(); Writes(); NeuZaehlen();
+    std::thread wecker([&] { std::this_thread::sleep_for(std::chrono::milliseconds(150)); CHECK(Writes() == 0); s.Aufgewacht(); });
+    r = Tu(s, "\"befehl\":\"kanal\",\"nummer\":3,\"farbe\":\"#010101\"");
+    wecker.join(); CHECK(r["ok"] == true);
+}
+
+static void Tasten() {
+    Anfang(); Steuerung s(Optionen()); s.Start();
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\"");
+    json r = Tu(s, "\"befehl\":\"tasten_lesen\"");
+    CHECK(r["ok"] == true); CHECK(r["tasten"].size() == 90); CHECK(r["profil"]["gelesen"] == true); CHECK(r["profil"]["farbe"] == "#102030");
+    CHECK(r["tasten"][0]["farbe"] == "#102030"); CHECK(r["profil"]["modus"] == KB_MODE_STATIC);
+
+    // Eine Taste umfaerben: ihr Tripel aendert sich, der Nachbar traegt die Profilfarbe.
+    r = Tu(s, "\"befehl\":\"tasten_setzen\",\"farben\":{\"0,1\":\"#FF0102\"}");
+    CHECK(r["ok"] == true); CHECK(r["geschrieben"]["bestaetigt"] == true); CHECK(r["geschrieben"]["tasten"] == 90); CHECK(r["geschrieben"]["modus_versucht"] == false);
+    const uint8_t* t = aufz::tastatur.speicher + kblayout::KeyColorOffset(0, 1);
+    CHECK(t[0] == 0xFF); CHECK(t[1] == 1); CHECK(t[2] == 2); CHECK(t[3] == 0x10);
+    r = Tu(s, "\"befehl\":\"tasten_lesen\"");
+    CHECK(r["tasten"][1]["farbe"] == "#FF0102"); CHECK(r["tasten"][0]["farbe"] == "#102030");
+
+    // Ein Modus allein wird nur gemerkt.
+    Writes(); NeuZaehlen();
+    r = Tu(s, "\"befehl\":\"tasten_setzen\",\"modus\":19");
+    CHECK(r["ok"] == true); CHECK(r["geschrieben"].is_null()); CHECK(Writes() == 0);
+    CHECK(Tu(s, "\"befehl\":\"einstellungen\"")["tasten_modus"] == 19);
+
+    for (const char* u : {"\"modus\":6", "\"modus\":255", "\"modus\":\"19\"", "\"farben\":{}", "\"farben\":[]", "\"farben\":{\"0,1\":\"rot\"}",
+                          "\"farben\":{\"0,1x\":\"#000000\"}", "\"farben\":{\" 0,1\":\"#000000\"}", "\"farben\":{\"20,5\":\"#000000\"}",
+                          "\"farben\":{\"0,1\":\"#000000\",\"-1,0\":\"#000000\"}"}) {
+        const json w = Tu(s, std::string("\"befehl\":\"tasten_setzen\",") + u);
+        if (!Fehler(w, "ungueltig")) printf("  nicht abgewiesen: %s\n", u);
+        CHECK(Fehler(w, "ungueltig"));
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    CHECK(Writes() == 0); CHECK(t[0] == 0xFF);
+
+    // Uebernimmt das Geraet ein Byte nicht, steht das in der Antwort.
+    aufz::tastatur.verwirft = kblayout::KeyColorOffset(0, 1);
+    r = Tu(s, "\"befehl\":\"tasten_setzen\",\"farben\":{\"0,1\":\"#030405\"},\"modus\":null");
+    CHECK(r["ok"] == true); CHECK(r["geschrieben"]["bestaetigt"] == false); CHECK(r["geschrieben"]["abweichung_bei"] == kblayout::KeyColorOffset(0, 1));
+
+    {   // eigener Block: sein Arbeiter muss fertig sein, bevor unten gezaehlt wird
+    Anfang(); aufz::tastatur.da = false; Steuerung u(Optionen()); u.Start();
+    r = Tu(u, "\"befehl\":\"tasten_lesen\""); CHECK(r["ok"] == true); CHECK(r["tasten"].empty()); CHECK(r["profil"]["gelesen"] == false);
+    CHECK(Fehler(Tu(u, "\"befehl\":\"tasten_setzen\",\"farben\":{\"0,1\":\"#000000\"}"), "nicht_erreichbar"));
+    }
+
+    Anfang(); Steuerung k(Optionen(0, true)); k.Start();
+    Tu(k, "\"befehl\":\"tasten_lesen\""); r = Tu(k, "\"befehl\":\"tasten_setzen\",\"farben\":{\"0,1\":\"#000000\"}");
+    CHECK(r["ok"] == true); CHECK(Tu(k, "\"befehl\":\"kanal\",\"nummer\":0")["gesendet"] == false); CHECK(Writes() == 0);
+}
+
+static void MeldungenUndNummer() {
+    Anfang(); Steuerung s(Optionen()); s.Start();
+    json r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\"");
+    const auto n1 = r["nummer"].get<unsigned long long>();
+    r = Tu(s, "\"befehl\":\"meldungen\"");
+    CHECK(r["ok"] == true); CHECK(r["zeilen"].size() > 2); const auto bis = r["bis"].get<unsigned long long>();
+    CHECK(Tu(s, "\"befehl\":\"meldungen\",\"seit\":" + std::to_string(bis))["zeilen"].empty());
+    CHECK(Tu(s, "\"befehl\":\"stand\"")["nummer"] == n1);
+    r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102031\"");
+    CHECK(r["nummer"].get<unsigned long long>() > n1);
+    // Eine neue Anwendung faengt ein neues Protokoll an.
+    r = Tu(s, "\"befehl\":\"meldungen\",\"seit\":" + std::to_string(bis));
+    CHECK(!r["zeilen"].empty()); CHECK(r["ab"].get<unsigned long long>() > bis);
+    CHECK(Fehler(Tu(s, "\"befehl\":\"meldungen\",\"seit\":-1"), "ungueltig"));
+    // Der Speicher dafuer ist begrenzt.
+    Steuerung::Optionen o = Optionen(0, true); o.zeilen = 5;
+    Steuerung k(o); k.Start(); Tu(k, "\"befehl\":\"anwenden\"");
+    for (int i = 0; i < 12; i++) Tu(k, "\"befehl\":\"kanal\",\"nummer\":" + std::to_string(i % 8));
+    r = Tu(k, "\"befehl\":\"meldungen\""); CHECK(r["zeilen"].size() == 5); CHECK(r["bis"].get<int>() >= 12);
+}
+
 // Speichern ersetzt die Datei in einem Stueck und laesst nichts daneben liegen.
 static void Einstellungen() {
     const std::wstring p = L"einstellungen.test.json";
@@ -207,6 +321,7 @@ static void Einstellungen() {
 
 int main() {
     Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
+    Kanaele(); Tasten(); MeldungenUndNummer();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;

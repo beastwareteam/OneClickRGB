@@ -24,6 +24,11 @@ Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `too
 | `aus` | merkt sich den Stand und schaltet dunkel |
 | `zurueck` | stellt den Stand vor `aus` wieder her |
 | `anwenden` | setzt die Geräte zurück und schreibt den Stand neu |
+| `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, Korrektur und eigener Farbe, dazu das Board |
+| `kanal` | ändert einen Aura-Kanal, siehe unten |
+| `tasten_lesen` | die Tasten, die die Tastatur meldet, mit Farbe, dazu das aktive Profil |
+| `tasten_setzen` | schreibt Farben einzelner Tasten in die Tabelle der Tastatur und liest sie zurück |
+| `meldungen` | die letzten höchstens 100 Zeilen des Dienstes; `seit` gibt nur neuere als diese Nummer |
 | `beenden` | beendet den Dienst; die Beleuchtung bleibt, wie sie ist |
 
 Felder von `setzen`, alle freiwillig:
@@ -37,6 +42,14 @@ Felder von `setzen`, alle freiwillig:
 | `an` | z. B. `{"maus": false}`; Geräte: `aura`, `maus`, `tastatur`, `kante`, `ram` |
 | `einschalten` | `true` schaltet nach `aus` wieder ein. Ohne dieses Feld bleibt es dunkel, und die Werte werden nur gemerkt |
 | `warten` | `false` antwortet sofort, ohne das Ergebnis abzuwarten; gilt auch für `aus`, `zurueck`, `anwenden` |
+
+Felder von `kanal`: `nummer` (0 bis 7, Pflicht), `an`, `korrektur` (z. B. `{"r": 100, "g": 80}`, je 0 bis 200, 100 ist
+neutral), `farbe` (`"#RRGGBB"` oder `null`: folgt wieder der gemeinsamen Farbe), `zeigen` (`false` merkt nur). Bei
+ausgeschalteter Beleuchtung bleibt der Kanal dunkel. `gesendet` sagt, ob etwas abgeschickt wurde.
+
+Felder von `tasten_setzen`: `farben` nennt Tasten als `"Spalte,Reihe"`, z. B. `{"0,1": "#FF0000"}`; nicht genannte Tasten
+behalten ihre Farbe. `modus` ist 0, 4, 9, 19, 20 oder `null`. Allein geschickt wird er nur gemerkt. Welcher dieser Modi die
+Tastenfarben anzeigt, ist nicht gemessen; `bestaetigt` belegt den Speicher der Tastatur, nicht das Licht.
 
 Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nicht übergangen.
 
@@ -60,12 +73,12 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 | `unbekannt` | noch nichts angewendet |
 
 `angewendet: false` heißt: Es war nichts zu tun, oder die Beleuchtung ist ausgeschaltet. `offen: true` heißt: Eine
-Anwendung läuft noch.
+Anwendung läuft noch. `nummer` steigt mit jeder Änderung: ist sie gleich geblieben, hat niemand etwas verstellt.
 
 ## Fehler
 
 `{"v":1,"ok":false,"fehler":"…","text":"…"}` mit `kein_json`, `fassung`, `unbekannter_befehl`, `unbekanntes_feld`,
-`ungueltig`, `nichts_zurueck`, `zu_oft`, `zu_gross` oder `intern`.
+`ungueltig`, `nichts_zurueck`, `beschaeftigt`, `nicht_erreichbar`, `zu_oft`, `zu_gross` oder `intern`.
 
 ## Was der Dienst bewusst nicht kann
 
