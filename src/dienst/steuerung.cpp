@@ -114,7 +114,11 @@ Steuerung::~Steuerung() {
 }
 
 void Steuerung::Start() {
-    if (opt_.dateien) cfg_.Load();
+    if (opt_.dateien) {
+        geraete_.ablage = opt_.ordner;
+        if (ablage::Da(Datei())) cfg_.Load(Datei());
+        else { cfg_.Load(opt_.frueher); cfg_.Save(Datei()); }
+    }
     if (!opt_.trocken) geraete_.InitAsusHardware();
     board_ = geraete_.asus;
     {
@@ -172,7 +176,7 @@ void Steuerung::Schleife() {
         anwendet_ = false;
         cv_.notify_all();
     }
-    if (schmutzig_ && opt_.dateien) cfg_.Save();
+    if (schmutzig_ && opt_.dateien) cfg_.Save(Datei());
 }
 
 // Nur rufen, wer anwendet_ haelt: zwei Schreiber wuerden sich die Datei zerlegen.
@@ -182,7 +186,7 @@ void Steuerung::Speichere(std::unique_lock<std::mutex>& l) {
     if (!opt_.dateien) return;
     const RGBConfig kopie = cfg_;
     l.unlock();
-    kopie.Save();
+    kopie.Save(Datei());
     l.lock();
 }
 

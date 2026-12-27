@@ -3,6 +3,20 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.0.1] - 2026-12-27
+
+### Sicherheit
+
+- Was mit Adminrechten geschrieben wird, liegt jetzt in `%ProgramFiles%\OneClickRGB\daten` statt unter `%APPDATA%`. Dort
+  hätte ein anderes Programm desselben Benutzers den Ordner umlenken und den Dienst an eine fremde Stelle schreiben
+  lassen können. Das betraf den Dienst und den Schritt „Anwenden“ im Energiemanager, und auch Version 3.6.0.
+- `PawnIOLib.dll` und `SmbusI801.bin` werden nur noch aus dem Programmordner geladen.
+
+### Geändert
+
+- Der Dienst übernimmt die bisherigen Einstellungen beim ersten Start; die alte Datei bleibt unverändert liegen.
+- Beim Entfernen werden auch die Einstellungen des Dienstes gelöscht, beim Aktualisieren bleiben sie.
+
 ## [4.0.0] - 2026-12-27
 
 ### Neu

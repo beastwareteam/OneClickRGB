@@ -9,7 +9,8 @@
  *
  *   --einrichten [--fuer=<SID>]   kopiert sich nach "Programme", legt die geplante
  *               Aufgabe an und startet sie; --entfernen macht das rueckgaengig.
- *               Beides braucht Adminrechte. Mit --dry-run unter eigenem Namen
+ *               Beides braucht Adminrechte. Aus dem Zielordner gerufen, raeumt der
+ *               Installer die Dateien; --auch-daten nimmt die Einstellungen mit. Mit --dry-run unter eigenem Namen
  *               und in einem Probeordner
  *
  * Rueckgabe: 0 beendet, 1 Pipe nicht moeglich, 3 Dienst oder Messung laeuft
@@ -77,13 +78,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     const bool einrichten = cli::Find(lpCmdLine, "--einrichten").present;
     if (einrichten || cli::Find(lpCmdLine, "--entfernen").present) {
         const aufgabe::Ort ort = trocken ? aufgabe::Probe() : aufgabe::Echt();
-        if (!einrichten) return aufgabe::Entferne(ort);
+        if (!einrichten) return aufgabe::Entferne(ort, cli::Find(lpCmdLine, "--auch-daten").present);
         const cli::Flag fuer = cli::Find(lpCmdLine, "--fuer");
         return aufgabe::Richte(ort, fuer.hasValue ? std::wstring(fuer.value.begin(), fuer.value.end()) : aufgabe::EigeneSid());
     }
+    // Ein Benutzer ohne Adminrechte darf unter "Programme" nichts schreiben. Sein Dienst
+    // laeuft dann aber auch ohne, und der eigene Ordner ist ungefaehrlich.
+    const std::wstring daten = aufgabe::HatAdminrechte() ? ablage::Daten() : GetAppDataPath();
     if (!trocken) {
         // Als Aufgabe gestartet waere das Arbeitsverzeichnis System32.
-        SetCurrentDirectoryW(GetAppDataPath().c_str());
+        SHCreateDirectoryExW(nullptr, daten.c_str(), nullptr);
+        SetCurrentDirectoryW(daten.c_str());
         // Dieselbe Sperre wie das Messwerkzeug: zwei Programme an einer Tastatur
         // lesen die Antworten des jeweils anderen.
         CreateMutexW(nullptr, TRUE, L"Local\\OneClickRGB_HidProbe");
@@ -111,6 +116,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     Steuerung::Optionen o;
     o.trocken = trocken;
     o.dateien = !trocken;
+    o.ordner = daten;
     Steuerung steuerung(o);
     g_steuerung = &steuerung;
     steuerung.beiBeenden = [h] { PostMessageW(h, WM_CLOSE, 0, 0); };

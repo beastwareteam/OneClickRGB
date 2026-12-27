@@ -280,6 +280,7 @@ public:
     std::atomic<bool> applying{false};
 
     AsusHardwareConfig asus;          // was das Board zuletzt gemeldet hat
+    std::wstring       ablage;        // Ordner dafuer; leer: jedes Mal neu fragen, nichts schreiben
     KbVerifyResult     tastaturBefund;
     EdgeVerifyResult   kantenBefund;
     Anwendebefund      befund;        // von ApplyColors und ApplyLightsOff

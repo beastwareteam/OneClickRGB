@@ -397,8 +397,7 @@ static json ProbeRAM() {
     std::string exeDir = GetExeDirA();
     HMODULE dll = NULL;
     std::string dllPaths[] = { exeDir + "\\PawnIOLib.dll",
-                               exeDir + "\\dependencies\\PawnIO\\PawnIOLib.dll",
-                               "PawnIOLib.dll" };
+                               exeDir + "\\dependencies\\PawnIO\\PawnIOLib.dll" };
     for (const auto& p : dllPaths) { dll = LoadLibraryA(p.c_str()); if (dll) break; }
     if (!dll) { risks.push_back("PawnIOLib.dll not found"); return finish(nullptr, nullptr, nullptr); }
 
@@ -419,8 +418,7 @@ static json ProbeRAM() {
     HANDLE hFile = INVALID_HANDLE_VALUE;
     std::string binPaths[] = { exeDir + "\\SmbusI801.bin",
                                exeDir + "\\modules\\SmbusI801.bin",
-                               exeDir + "\\dependencies\\PawnIO\\modules\\SmbusI801.bin",
-                               "SmbusI801.bin" };
+                               exeDir + "\\dependencies\\PawnIO\\modules\\SmbusI801.bin" };
     for (const auto& p : binPaths) {
         hFile = CreateFileA(p.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
         if (hFile != INVALID_HANDLE_VALUE) break;

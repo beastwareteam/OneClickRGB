@@ -1,4 +1,4 @@
-OneClickRGB v4.0.0
+OneClickRGB v4.0.1
 ==================
 
 INHALT
@@ -29,7 +29,7 @@ ENTFERNEN
 ---------
 In diesem Ordner eine Eingabeaufforderung als Administrator öffnen:
   OneClickRGBDienst.exe --entfernen
-Danach den Ordner löschen. Die Einstellungen liegen in %APPDATA%\OneClickRGB.
+Danach den Ordner löschen. Die Einstellungen des Fensters liegen in %APPDATA%\OneClickRGB.
 
 
 GERÄTE

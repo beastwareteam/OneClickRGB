@@ -24,12 +24,12 @@ bool Geraete::SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) {
 
     std::string exeDir = GetExeDirA();
 
-    // Try multiple paths for PawnIOLib.dll
+    // Nur mit vollem Pfad: ohne Ordner sucht Windows auch im Arbeitsverzeichnis, und
+    // was dort liegt, liefe mit den Rechten des Dienstes.
     HMODULE dll = NULL;
     std::string dllPaths[] = {
         exeDir + "\\PawnIOLib.dll",
-        exeDir + "\\dependencies\\PawnIO\\PawnIOLib.dll",
-        "PawnIOLib.dll"
+        exeDir + "\\dependencies\\PawnIO\\PawnIOLib.dll"
     };
 
     for (const auto& path : dllPaths) {
@@ -64,8 +64,7 @@ bool Geraete::SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) {
     std::string binPaths[] = {
         exeDir + "\\SmbusI801.bin",
         exeDir + "\\modules\\SmbusI801.bin",
-        exeDir + "\\dependencies\\PawnIO\\modules\\SmbusI801.bin",
-        "SmbusI801.bin"
+        exeDir + "\\dependencies\\PawnIO\\modules\\SmbusI801.bin"
     };
 
     for (const auto& path : binPaths) {

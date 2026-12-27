@@ -9,6 +9,7 @@
  */
 
 #pragma once
+#include "ablage.h"
 #include "channel_config.h"
 #include "light_zone.h"
 #include <cstdint>
@@ -137,6 +138,13 @@ public:
         std::wstring p = std::wstring(ap) + L"\\OneClickRGB\\config.json";
         CoTaskMemFree(ap);
         return p;
+    }
+
+    // Der Dienst speichert im geschuetzten Ordner. Die Datei unter %APPDATA% stammt
+    // von einer aelteren Fassung und gilt nur, solange es dort noch keine gibt.
+    static std::wstring Quelle() {
+        const std::wstring neu = ablage::Daten() + L"\\config.json";
+        return ablage::Da(neu) ? neu : GetPath();
     }
 
     void Save(const std::wstring& path = GetPath()) const {

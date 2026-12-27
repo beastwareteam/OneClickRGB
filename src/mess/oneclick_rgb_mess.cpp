@@ -37,7 +37,7 @@ static Lichtstand stand;
 static Geraete    geraete(einstellungen, nullptr, nullptr);
 
 static void LadeEinstellungen() {
-    einstellungen.Load();
+    einstellungen.Load(RGBConfig::Quelle());
     stand = LichtstandAus(einstellungen);
     einstellungen.edgeMode = stand.edgeMode;
 }

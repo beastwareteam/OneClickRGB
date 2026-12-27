@@ -52,6 +52,7 @@
 // Compiler MIB_IF_TABLE2 als undeklariert. Der Hauptquelltext definiert
 // WIN32_LEAN_AND_MEAN, windows.h zieht also kein winsock.h nach - sonst waere
 // die klassische Winsock-1/2-Kollision faellig.
+#include "ablage.h"
 #include <winsock2.h>
 #include <ws2ipdef.h>
 #include <windows.h>
@@ -524,13 +525,12 @@ struct JournalEntry {
     bool         wasEnabledBefore = true;
 };
 
-inline std::wstring JournalPath() {
-    wchar_t* ap = NULL;
-    if (SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, NULL, &ap) != S_OK)
-        return L"oneclickrgb_power_state.json";
-    std::wstring p = std::wstring(ap) + L"\\OneClickRGB\\power_state.json";
-    CoTaskMemFree(ap);
-    return p;
+// Geschrieben wird es immer mit Adminrechten, deshalb liegt es im geschuetzten Ordner.
+inline std::wstring JournalPath() { return ablage::Daten() + L"\\power_state.json"; }
+
+// Bis 4.0.0 lag es unter %APPDATA%. Gelesen wird das alte, solange es kein neues gibt.
+inline std::wstring JournalQuelle() {
+    return ablage::Da(JournalPath()) ? JournalPath() : ablage::Bekannt(FOLDERID_RoamingAppData) + L"\\OneClickRGB\\power_state.json";
 }
 
 inline std::wstring U82W(const std::string& u) {
@@ -544,7 +544,7 @@ inline std::wstring U82W(const std::string& u) {
 
 inline void JournalLoad(std::vector<JournalEntry>& out) {
     out.clear();
-    std::ifstream f(JournalPath());
+    std::ifstream f(JournalQuelle());
     if (!f) return;
     try {
         nlohmann::json j;

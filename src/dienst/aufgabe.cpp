@@ -1,8 +1,11 @@
 #include "dienst/aufgabe.h"
 #include "dienst/kunde.h"
+#include "ablage.h"
 #include "kern/protokoll.h"
 
 #include <sddl.h>
+#include <fstream>
+#include <iterator>
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <vector>
@@ -16,17 +19,9 @@ const wchar_t* const kDateien[] = { kDienst, L"hidapi.dll", L"PawnIOLib.dll" };
 // nicht geloescht: wer zurueck will, bekommt sie mit --entfernen wieder.
 const wchar_t* const kAlteAufgabe = L"OneClickRGB Autostart";
 
-std::wstring Ordner(REFKNOWNFOLDERID id) {
-    PWSTR p = nullptr;
-    std::wstring s;
-    if (SHGetKnownFolderPath(id, 0, nullptr, &p) == S_OK) s = p;
-    CoTaskMemFree(p);
-    return s;
-}
-
 // schtasks ohne Konsolenfenster. -1: nicht gestartet oder nach 30 s nicht fertig.
 int Schtasks(const std::wstring& argumente) {
-    const std::wstring exe = Ordner(FOLDERID_System) + L"\\schtasks.exe";
+    const std::wstring exe = ablage::Bekannt(FOLDERID_System) + L"\\schtasks.exe";
     std::wstring zeile = L"schtasks.exe " + argumente;
     STARTUPINFOW si = {sizeof(si)};
     PROCESS_INFORMATION pi = {};
@@ -119,9 +114,24 @@ std::vector<std::wstring> Module(const std::wstring& ordner) {
     return l;
 }
 
+// Einstellungen und Protokoll. Das Journal des Energiemanagers bleibt, solange
+// darin ein abgeschaltetes Geraet steht: es ist der einzige Rueckweg.
+void LoescheDaten(const Ort& o) {
+    const std::wstring d = Daten(o) + L"\\";
+    std::ifstream f(d + L"power_state.json");
+    const std::string journal((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    if (journal.find("instanceId") == std::string::npos) DeleteFileW((d + L"power_state.json").c_str());
+    for (const wchar_t* n : { L"config.json", L"config.json.neu", L"asus_hw_config.bin", L"debug.log", L"energie_ergebnis.txt" })
+        DeleteFileW((d + n).c_str());
+    RemoveDirectoryW(Daten(o).c_str());
+}
+
 } // namespace
 
-Ort Echt()  { return { L"OneClickRGB Dienst", Ordner(FOLDERID_ProgramFiles) + L"\\OneClickRGB", L"", L"OneClickRGB", false }; }
+std::wstring Daten(const Ort& o) { return o.ordner + L"\\daten"; }
+
+Ort Echt()  { return { L"OneClickRGB Dienst", ablage::Programm(), L"", L"OneClickRGB", false }; }
 Ort Probe() {
     wchar_t t[MAX_PATH] = L"";
     GetTempPathW(MAX_PATH, t);
@@ -232,14 +242,16 @@ int Richte(const Ort& o, const std::wstring& sid) {
     return OK;
 }
 
-int Entferne(const Ort& o) {
+int Entferne(const Ort& o, bool auchDaten) {
     if (!HatAdminrechte()) return KEINE_RECHTE;
     if (!Beende(o)) return LAEUFT_NOCH;
     if (Vorhanden(o) && Schtasks(L"/Delete /F /TN \"" + o.name + L"\"") != 0) return ANLEGEN;
     // Ein offenes Fenster kann ihn bis eben noch einmal gestartet haben.
     if (!Beende(o)) return LAEUFT_NOCH;
     if (!o.probe) Schtasks(std::wstring(L"/Change /ENABLE /TN \"") + kAlteAufgabe + L"\"");
-    if (_wcsicmp(EigenerOrdner().c_str(), o.ordner.c_str()) == 0) return OK;   // raeumt der Installer
+    const bool installiert = _wcsicmp(EigenerOrdner().c_str(), o.ordner.c_str()) == 0;
+    if (auchDaten || !installiert) LoescheDaten(o);
+    if (installiert) return OK;   // die Programme raeumt der Installer
     // Nur, was Richte dorthin gelegt hat. Fremdes bleibt, und mit ihm der Ordner.
     std::vector<std::wstring> weg = Module(o.ordner);
     for (const wchar_t* d : kDateien) weg.push_back(d);

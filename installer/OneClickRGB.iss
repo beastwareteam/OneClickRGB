@@ -73,7 +73,7 @@ Filename: "{app}\PawnIO_setup.exe"; Flags: waituntilterminated; Tasks: ram
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{app}\{#Dienst}"; Parameters: "--entfernen"; Flags: runhidden waituntilterminated; RunOnceId: "DienstEntfernen"
+Filename: "{app}\{#Dienst}"; Parameters: "--entfernen --auch-daten"; Flags: runhidden waituntilterminated; RunOnceId: "DienstEntfernen"
 
 [Code]
 // Ein laufender Dienst haelt seine Dateien fest und liefe sonst alt weiter. Das

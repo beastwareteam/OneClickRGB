@@ -22,7 +22,8 @@ enum Rueckgabe { OK = 0, KEIN_BENUTZER = 10, KOPIEREN = 11, ANLEGEN = 12, LAEUFT
 bool Vorhanden(const Ort& o);
 bool Starte(const Ort& o);
 int  Richte(const Ort& o, const std::wstring& sid);   // braucht Adminrechte
-int  Entferne(const Ort& o);                          // braucht Adminrechte
+int  Entferne(const Ort& o, bool auchDaten);          // braucht Adminrechte
+std::wstring Daten(const Ort& o);                     // was mit Adminrechten geschrieben wird
 
 std::wstring EigeneSid();
 bool         GueltigeSid(const std::wstring& sid);

@@ -192,41 +192,29 @@ bool Geraete::ScanAsusHardware() {
 
 // Save hardware config to file
 void Geraete::SaveAsusHardwareConfig() {
-    wchar_t path[MAX_PATH];
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, path))) {
-        wcscat(path, L"\\OneClickRGB");
-        CreateDirectoryW(path, NULL);
-        wcscat(path, L"\\asus_hw_config.bin");
-
-        FILE* f = _wfopen(path, L"wb");
-        if (f) {
-            fwrite(&asus, sizeof(asus), 1, f);
-            fclose(f);
-        }
+    if (ablage.empty()) return;
+    FILE* f = _wfopen((ablage + L"\\asus_hw_config.bin").c_str(), L"wb");
+    if (f) {
+        fwrite(&asus, sizeof(asus), 1, f);
+        fclose(f);
     }
 }
 
 // Load hardware config from file
 bool Geraete::LoadAsusHardwareConfig() {
-    wchar_t path[MAX_PATH];
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, path))) {
-        wcscat(path, L"\\OneClickRGB\\asus_hw_config.bin");
-
-        FILE* f = _wfopen(path, L"rb");
-        if (f) {
-            size_t read = fread(&asus, sizeof(asus), 1, f);
-            fclose(f);
-            if (read != 1) return false;
-            // Re-derive the channel list from the cached raw 0xB0 table instead
-            // of trusting the parsed channels in the file. The cache stores the
-            // *result* of ParseAsusConfig, so any later change to how channels
-            // or LED counts are derived would otherwise stay masked behind a
-            // stale file until the hardware itself changed.
-            ParseAsusConfig(asus);
-            return asus.valid;
-        }
-    }
-    return false;
+    if (ablage.empty()) return false;
+    FILE* f = _wfopen((ablage + L"\\asus_hw_config.bin").c_str(), L"rb");
+    if (!f) return false;
+    const size_t read = fread(&asus, sizeof(asus), 1, f);
+    fclose(f);
+    if (read != 1) return false;
+    // Re-derive the channel list from the cached raw 0xB0 table instead
+    // of trusting the parsed channels in the file. The cache stores the
+    // *result* of ParseAsusConfig, so any later change to how channels
+    // or LED counts are derived would otherwise stay masked behind a
+    // stale file until the hardware itself changed.
+    ParseAsusConfig(asus);
+    return asus.valid;
 }
 
 // Check if hardware config has changed

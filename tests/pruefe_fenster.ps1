@@ -100,13 +100,13 @@ try {
     Pruefe 'das Licht bleibt dabei, wie es ist' ((Stand).farbe -eq '#FF0000' -and -not (Stand).aus)
 
     # Der Schritt mit Adminrechten: nur fuer dasselbe Konto, im Probelauf ohne Wirkung.
-    $e = Join-Path $daten 'energie_ergebnis.txt'; $gab = Test-Path $e
+    $probe = Join-Path ([IO.Path]::GetTempPath()) 'OneClickRGB_Dienst_Probe'; $e = "$probe\daten\energie_ergebnis.txt"
     $z = Start-Process $fenster '--dry-run --energie-anwenden --fuer=S-1-5-21-1-2-3-4' -WorkingDirectory $ort -PassThru -Wait
-    Pruefe 'Energieschritt fuer ein anderes Konto wird abgelehnt' ($z.ExitCode -eq 5 -and ($gab -or -not (Test-Path $e)))
+    Pruefe 'Energieschritt fuer ein anderes Konto wird abgelehnt' ($z.ExitCode -eq 5 -and -not (Test-Path $e))
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $z = Start-Process $fenster "--dry-run --energie-zurueck --fuer=$sid" -WorkingDirectory $ort -PassThru -Wait
     Pruefe 'Energieschritt meldet sein Ergebnis' ($z.ExitCode -eq 0 -and [IO.File]::ReadAllText($e) -like '`[DRY`]*')
-    if (-not $gab) { Remove-Item $e -Force -ErrorAction SilentlyContinue }
+    Pruefe 'und nichts davon unter APPDATA' (-not (Test-Path (Join-Path $daten 'energie_ergebnis.txt')))
 
     Pruefe 'Einstellungen und Autostart unveraendert' ((Spur) -eq $vorher)
     Pruefe 'niemandem den Fokus genommen' ([F]::GetForegroundWindow() -ne $h)
@@ -115,6 +115,7 @@ try {
     if (-not $d.HasExited) { $d.Kill() }
     Start-Sleep -Milliseconds 300
     Remove-Item $ort -Recurse -Force -ErrorAction SilentlyContinue
+    if ($probe) { Remove-Item $probe -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Write-Host ("{0} Fenster: {1} Pruefungen, {2} falsch" -f $(if ($rot) { 'FEHLER ' } else { 'OK     ' }), $n, $rot)
 exit [int]($rot -gt 0)

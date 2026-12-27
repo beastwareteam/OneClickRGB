@@ -24,6 +24,12 @@ jobs:
           languages: c-cpp
           build-mode: manual
           queries: security-extended
+          # Die Regel meint Dateirechte unter Unix (0666). Unter Windows entscheidet der
+          # Ordner; dass der Dienst nur in einen geschuetzten schreibt, prueft pruefe_kern.ps1.
+          config: |
+            query-filters:
+              - exclude:
+                  id: cpp/world-writable-file-creation
       - name: Bauen
         shell: cmd
         run: build_native.bat

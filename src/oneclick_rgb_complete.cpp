@@ -113,7 +113,7 @@ ModernTheme* g_mTheme = &g_modernDark;
 //=============================================================================
 
 void SaveAppSettings();
-void LoadAppSettings();
+void LoadAppSettings(bool nurLesen = false);
 
 // SaveSettings/LoadSettings are kept for call-site compatibility;
 // they delegate to the unified SaveAppSettings/LoadAppSettings.
@@ -772,12 +772,12 @@ void SaveAppSettings() {
     if (!fensterdatei::Speichere(g_config)) LogDebug("fenster.json konnte nicht geschrieben werden");
 }
 
-void LoadAppSettings() {
+void LoadAppSettings(bool nurLesen) {
     // config.json gehoert dem Dienst und wird hier nur gelesen: bis er antwortet,
     // zeigt das Fenster den zuletzt gespeicherten Stand. Gibt es noch keine
     // fenster.json, stammen auch die eigenen Einstellungen von dort (bis 3.6.0
     // stand alles in einer Datei).
-    g_config.Load();
+    g_config.Load(RGBConfig::Quelle());
     const bool umzug = !fensterdatei::Lade(g_config);
     // Sync unified config → runtime state
     static_cast<Lichtstand&>(g_state) = LichtstandAus(g_config);
@@ -800,7 +800,7 @@ void LoadAppSettings() {
     g_windowY = (g_config.windowY != -1) ? g_config.windowY : CW_USEDEFAULT;
     SetTheme(g_config.themeId);
     if (g_config.langId == 1) { g_lang = LANG_DE; g_str = &g_strDE; }
-    if (umzug && !g_state.dryRun) {
+    if (umzug && !nurLesen && !g_state.dryRun) {
         fensterdatei::Speichere(g_config);
         // Der Autostart alter Fassungen startete ein Programm mit Adminrechten und
         // wurde von Windows uebergangen. Dieses Fenster darf ihn benutzen.
@@ -2611,7 +2611,7 @@ static std::wstring EnergieSchalten(bool zurueck) {
     return buf;
 }
 
-static std::wstring EnergieErgebnisPfad() { return GetAppDataPath() + L"\\energie_ergebnis.txt"; }
+static std::wstring EnergieOrdner() { return aufgabe::Daten(g_state.dryRun ? aufgabe::Probe() : aufgabe::Echt()); }
 
 // Dasselbe Programm mit Adminrechten, nur fuer diesen einen Schritt. Es liest die
 // Auswahl aus fenster.json und legt sein Ergebnis als Text ab.
@@ -2620,8 +2620,6 @@ static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
     if (g_state.dryRun || aufgabe::HatAdminrechte()) return EnergieSchalten(zurueck);
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(NULL, exe, MAX_PATH);
-    const std::wstring datei = EnergieErgebnisPfad();
-    DeleteFileW(datei.c_str());
     const std::wstring arg = std::wstring(zurueck ? L"--energie-zurueck" : L"--energie-anwenden") + L" --fuer=" + aufgabe::EigeneSid();
     SHELLEXECUTEINFOW s = {sizeof(s)};
     s.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -2636,10 +2634,12 @@ static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
     CloseHandle(s.hProcess);
     if (warten == WAIT_OBJECT_0 && rc == 5)
         return L"Nichts geaendert: Die Adminrechte gehoeren zu einem anderen Windows-Konto, dessen Einstellungen leer sind.";
-    std::ifstream f(datei, std::ios::binary);
-    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    f.close();
-    DeleteFileW(datei.c_str());
+    // Nur Rueckgabe 0 heisst, dass die Datei von diesem Lauf stammt.
+    std::string text;
+    if (warten == WAIT_OBJECT_0 && rc == 0) {
+        std::ifstream f(EnergieOrdner() + L"\\energie_ergebnis.txt", std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
     return text.empty() ? L"UNBEKANNT, ob etwas geschaltet wurde: Der Schritt mit Adminrechten hat nichts gemeldet." : Weit(text);
 }
 
@@ -2647,10 +2647,14 @@ static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
 static int EnergieAuftrag(const char* cmdline) {
     const cli::Flag fuer = cli::Find(cmdline, "--fuer");
     if (std::wstring(fuer.value.begin(), fuer.value.end()) != aufgabe::EigeneSid()) return 5;
-    LoadAppSettings();
+    const std::wstring ordner = EnergieOrdner();
+    SHCreateDirectoryExW(NULL, ordner.c_str(), NULL);
+    SetCurrentDirectoryW(ordner.c_str());   // debug.log
+    LoadAppSettings(true);
     const std::string text = powermgr::W2U8(EnergieSchalten(cli::Find(cmdline, "--energie-zurueck").present));
-    std::ofstream f(EnergieErgebnisPfad(), std::ios::binary | std::ios::trunc);
+    std::ofstream f(ordner + L"\\energie_ergebnis.txt", std::ios::binary | std::ios::trunc);
     f << text;
+    f.close();
     return f.good() ? 0 : 1;
 }
 
@@ -5293,6 +5297,12 @@ LRESULT CALLBACK EditBorderSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
 //=============================================================================
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow) {
+    // Vor der ersten Zeile im Protokoll: dieser Lauf hat Adminrechte, und das
+    // Arbeitsverzeichnis hat ein anderes Programm ausgesucht.
+    g_state.dryRun = cli::Find(lpCmdLine, "--dry-run").present;
+    if (cli::Find(lpCmdLine, "--energie-anwenden").present || cli::Find(lpCmdLine, "--energie-zurueck").present)
+        return EnergieAuftrag(lpCmdLine);
+
     LogDebug("WinMain started");
 
     // Die Messschalter liegen in OneClickRGBMess.exe. Hier still durchzufallen
@@ -5304,9 +5314,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 
     const bool startMinimized  = cli::Find(lpCmdLine, "--minimized").present;
     const bool forceForeground = cli::Find(lpCmdLine, "--foreground").present;
-    g_state.dryRun = cli::Find(lpCmdLine, "--dry-run").present;
-    if (cli::Find(lpCmdLine, "--energie-anwenden").present || cli::Find(lpCmdLine, "--energie-zurueck").present)
-        return EnergieAuftrag(lpCmdLine);
     if (g_state.dryRun) {
         g_dienst.Nimm(L"OneClickRGB_Probe");
         g_dienstDialog.Nimm(L"OneClickRGB_Probe");

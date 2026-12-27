@@ -17,6 +17,8 @@ public:
     struct Optionen {
         bool     trocken   = false;  // kein Write an Geraete
         bool     dateien   = true;   // Einstellungen lesen und speichern
+        std::wstring ordner;         // dort liegen sie
+        std::wstring frueher = RGBConfig::GetPath();   // von hier einmal uebernommen
         unsigned abstandMs = 250;    // Mindestabstand zweier Anwendungen
         size_t   zeilen    = 100;    // so viele Meldungen bleiben abrufbar
     };
@@ -56,6 +58,7 @@ private:
     void Geaendert();               // Aufrufer haelt m_
     void Speichere(std::unique_lock<std::mutex>& l);
     void Notiere(const wchar_t* text);
+    std::wstring Datei() const { return opt_.ordner + L"\\config.json"; }
     struct Allein;
     void Schleife();
 

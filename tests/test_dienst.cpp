@@ -328,8 +328,28 @@ static void Einstellungen() {
     RemoveDirectoryW((p + L".neu").c_str()); DeleteFileW(p.c_str());
 }
 
+// Geschrieben wird nur im Ordner des Dienstes. Die Datei der alten Fassung wird
+// einmal uebernommen und bleibt, wie sie ist.
+static void Ablage() {
+    const std::wstring neu = L"ablage.test", alt = L"frueher.test.json";
+    const auto weg = [&] { DeleteFileW((neu + L"\\config.json").c_str()); DeleteFileW((neu + L"\\asus_hw_config.bin").c_str()); RemoveDirectoryW(neu.c_str()); };
+    weg(); CreateDirectoryW(neu.c_str(), nullptr);
+    RGBConfig a; a.red = 1; a.green = 2; a.blue = 3; a.aura[2].red_adjust = 55; a.Save(alt);
+    Steuerung::Optionen o = Optionen(); o.dateien = true; o.ordner = neu; o.frueher = alt;
+    Anfang();
+    { Steuerung s(o); s.Start(); CHECK(Tu(s, "\"befehl\":\"stand\"")["farbe"] == "#010203");
+      CHECK(ablage::Da(neu + L"\\config.json")); CHECK(ablage::Da(neu + L"\\asus_hw_config.bin"));
+      Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0A0B0C\""); }
+    RGBConfig b; b.Load(neu + L"\\config.json"); CHECK(b.red == 0x0A); CHECK(b.aura[2].red_adjust == 55);
+    RGBConfig c; c.Load(alt); CHECK(c.red == 1);
+    { Steuerung s(o); s.Start(); CHECK(Tu(s, "\"befehl\":\"stand\"")["farbe"] == "#0A0B0C"); }
+    weg(); DeleteFileW(alt.c_str());
+    // Ohne Dateien schreibt der Kern auch seinen Zwischenspeicher nicht.
+    { Steuerung s(Optionen()); s.Start(); } CHECK(!ablage::Da(L"asus_hw_config.bin"));
+}
+
 int main() {
-    Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
+    Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
     Kanaele(); Tasten(); MeldungenUndNummer();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);
