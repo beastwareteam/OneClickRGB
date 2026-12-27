@@ -21,8 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Bauen und alle Pruefungen
-        shell: cmd
-        run: tests\run_all.cmd
+        shell: pwsh
+        run: ./tests/auf_github.ps1
       - name: Paket und Installer
         shell: pwsh
         run: ./tools/paket.ps1 -MitInstaller

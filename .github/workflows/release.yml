@@ -24,8 +24,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           "V=$v" >> $env:GITHUB_ENV
       - name: Bauen und alle Pruefungen
-        shell: cmd
-        run: tests\run_all.cmd
+        shell: pwsh
+        run: ./tests/auf_github.ps1
       - name: Paket und Installer
         shell: pwsh
         run: ./tools/paket.ps1 -MitInstaller
