@@ -71,7 +71,10 @@ param(`$aus)
 try { `$s = New-Object IO.Pipes.NamedPipeServerStream('OneClickRGB_Probe', 'InOut', 8, 'Message'); `$i = 'ANGELEGT'; `$s.Dispose() } catch { `$i = `$_.Exception.InnerException.GetType().Name }
 [IO.File]::WriteAllText("`$aus.neu", "`$stufe|`$i|`$r"); [IO.File]::Move("`$aus.neu", `$aus)
 "@)
-        foreach ($x in 'm', 'l') { New-Item -ItemType Directory "$ort\$x" | Out-Null; & "$env:SystemRoot\System32\icacls.exe" "$ort\$x" /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value | ForEach-Object { "*$_" }):(OI)(CI)F" | Out-Null }
+        # Dem Benutzer selbst geben: gehoert %TEMP% nur den Administratoren, duerfte der
+        # abgesenkte Kunde nicht einmal sein eigenes Skript lesen.
+        & "$env:SystemRoot\System32\icacls.exe" $ort /grant "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(OI)(CI)F" /T | Out-Null
+        foreach ($x in 'm', 'l') { New-Item -ItemType Directory "$ort\$x" | Out-Null }
         & "$env:SystemRoot\System32\icacls.exe" "$ort\l" /setintegritylevel '(OI)(CI)L' | Out-Null
         $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         $km = [Abgesenkt]::Starte("`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$kunde`" `"$ort\m\a.txt`"", 8192, "$ort\m")
