@@ -3,6 +3,20 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.1.0] - 2026-12-28
+
+### Neu
+
+- „Abstimmen“: Jedes Gerät lässt sich für jede Farbe eigens einstellen, die Aura-Kanäle auch einzeln. Regler für Rot, Grün
+  und Blau sowie für Farbton, Sättigung und Helligkeit. Kommt die Farbe wieder, egal ob aus dem Fenster, einem Profil oder
+  einem anderen Programm, bekommt das Gerät die abgestimmte. Ähnliche Farben ziehen mit, fremde nicht.
+- Dienst: Befehl `abstimmen` (`docs/Dienst_Schnittstelle.md`).
+
+### Geändert
+
+- Ein Aura-Kanal mit fester Farbe folgt der gemeinsamen wieder, sobald er unter „Abstimmen“ eingestellt wird.
+- Das Fenster meldet eine Änderung durch andere Programme nur noch, wenn sich der Lichtstand ändert.
+
 ## [4.0.1] - 2026-12-27
 
 ### Geändert

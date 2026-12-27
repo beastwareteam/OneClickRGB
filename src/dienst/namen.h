@@ -49,4 +49,23 @@ inline bool LiesFarbe(const std::string& s, uint8_t& r, uint8_t& g, uint8_t& b) 
     return true;
 }
 
+// Die Abstimmung eines Geraets als [{"bei","farbe"}].
+inline json Punkte(const Abstimmung& a) {
+    json l = json::array();
+    for (const auto& p : a.punkte)
+        l.push_back({ {"bei", Farbe(p.von[0], p.von[1], p.von[2])}, {"farbe", Farbe(p.nach[0], p.nach[1], p.nach[2])} });
+    return l;
+}
+inline bool LiesPunkte(const json& l, Abstimmung& a) {
+    Abstimmung neu;
+    for (const json& p : l) {
+        uint8_t von[3], nach[3];
+        if (!LiesFarbe(p.at("bei").get<std::string>(), von[0], von[1], von[2]) ||
+            !LiesFarbe(p.at("farbe").get<std::string>(), nach[0], nach[1], nach[2])) return false;
+        neu.Merke(von, nach);
+    }
+    a = neu;
+    return true;
+}
+
 } // namespace namen

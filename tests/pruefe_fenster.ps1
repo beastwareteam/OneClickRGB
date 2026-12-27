@@ -21,6 +21,8 @@ public static class F {
     [DllImport("user32")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr Hole(IntPtr h, uint m, IntPtr w, StringBuilder s);
     [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr h, uint n);
+    [DllImport("user32")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
@@ -79,6 +81,24 @@ try {
 
     $ab = (Dienst '"befehl":"meldungen"').bis
     Klick 1112; Pruefe 'Geraete zuruecksetzen kommt an' (Bis { (Dienst "`"befehl`":`"meldungen`",`"seit`":$ab").zeilen -match 'Reset' })
+
+    # Abstimmen: ein eigenes Fenster neben dem Hauptfenster, das nichts sperrt.
+    $null = Dienst '"befehl":"setzen","farbe":"#0022FF"'; $null = Bis { (Hex) -eq '#0022FF' }
+    function Abst { (Dienst '"befehl":"einstellungen"').abstimmung }
+    function AbstFenster { $x = [IntPtr]::Zero; while (($x = [F]::FindWindowExW([IntPtr]::Zero, $x, '#32770', 'Abstimmen')) -ne [IntPtr]::Zero) { if ([F]::GetWindow($x, 4) -eq $h) { return $x } }; [IntPtr]::Zero }
+    function Zug($id, $wert) { $s = [F]::GetDlgItem($script:a, $id); $null = [F]::SendMessageW($s, 0x405, [IntPtr]1, [IntPtr]$wert); $null = [F]::PostMessageW($script:a, 0x114, [IntPtr]8, $s) }
+    Klick 1115; Pruefe 'Abstimmen oeffnet sich' (Bis { ($script:a = AbstFenster) -ne [IntPtr]::Zero })
+    Pruefe 'unsichtbar wie das Hauptfenster' (-not [F]::IsWindowVisible($a))
+    Pruefe 'mit der Maus und der gemeinsamen Farbe' (Bis { [int][F]::SendMessageW([F]::GetDlgItem($a, 6412), 0x400, [IntPtr]::Zero, [IntPtr]::Zero) -eq 255 })
+    Zug 6411 3; Pruefe 'der Regler stimmt die Maus ab' (Bis { $m = (Abst).maus; $m -and $m[0].bei -eq '#0022FF' -and $m[0].farbe -eq '#0003FF' }) ((Abst) | ConvertTo-Json -Compress -Depth 4)
+    Pruefe 'die gemeinsame Farbe bleibt' ((Stand).farbe -eq '#0022FF' -and (Hex) -eq '#0022FF')
+    Start-Sleep -Milliseconds 1600
+    $null = Dienst '"befehl":"setzen","farbe":"#86FF10"'
+    Pruefe 'eine neue gemeinsame Farbe erscheint auch hier' (Bis { [int][F]::SendMessageW([F]::GetDlgItem($a, 6410), 0x400, [IntPtr]::Zero, [IntPtr]::Zero) -eq 0x86 })
+    Zug 6413 60; Pruefe 'der Farbton laesst sich schieben' (Bis { @((Abst).maus).Count -eq 2 -and (Abst).maus[1].farbe -eq '#FFFF10' }) ((Abst) | ConvertTo-Json -Compress -Depth 4)
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6420, [IntPtr]::Zero); Pruefe 'diese Farbe zuruecksetzen' (Bis { @((Abst).maus).Count -eq 1 })
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6421, [IntPtr]::Zero); Pruefe 'alle zuruecksetzen' (Bis { @((Abst).maus).Count -eq 0 })
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6422, [IntPtr]::Zero); Pruefe 'und wieder zu' (Bis { -not [F]::IsWindow($a) })
 
     $z = Start-Process $fenster '--dry-run --minimized' -WorkingDirectory $ort -PassThru
     Pruefe 'zweiter Start endet von selbst' ($z.WaitForExit(5000) -and $z.ExitCode -eq 0)

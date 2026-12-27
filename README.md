@@ -87,11 +87,11 @@ did not check.
 
 ### Option 1: Installer
 
-Download `OneClickRGB_Setup_4.0.1.exe` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases) and run it. It installs to Program Files; a desktop icon and the PawnIO driver for G.Skill RAM are optional.
+Download `OneClickRGB_Setup_4.1.0.exe` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases) and run it. It installs to Program Files; a desktop icon and the PawnIO driver for G.Skill RAM are optional.
 
 ### Option 2: Portable Package
 
-1. Download `OneClickRGB_v4.0.1_Portable.zip` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases)
+1. Download `OneClickRGB_v4.1.0_Portable.zip` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases)
 2. Extract to any folder
 3. Start `OneClickRGB.exe`, pick a colour and click APPLY. Windows asks once for administrator rights; from then on the service starts from this folder at logon.
 4. Only for G.Skill RAM: run `PawnIO_setup.exe` once

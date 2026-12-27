@@ -354,6 +354,7 @@ static void UpdateHoverFlag(HWND hWnd, bool& flag) {
 #define ID_BTN_HID_RESET 1112
 #define ID_BTN_KEY_LAYOUT 1113
 #define ID_BTN_POWER_MGR 1114
+#define ID_BTN_ABSTIMMEN 1115
 
 // Energiemanager-Dialog. Eigener Bereich ab 6500, damit er mit den
 // ASUS-Bereichen (6000-6409) nicht kollidiert - dort sitzt ID_ASUS_CH_PICK_BASE
@@ -1498,8 +1499,8 @@ static void AppendOverrideNotice() {
 
     wchar_t buf[256];
     swprintf(buf, 256,
-             L"Hinweis: Aura-Kanal %s folgt nicht der Globalfarbe (eigene Farbe). "
-             L"\"ASUS Test\" \u2192 \"Alle folgen Global\" hebt das auf.", list);
+             L"Hinweis: Aura-Kanal %s hat eine feste Farbe und folgt der gemeinsamen nicht. "
+             L"Unter \"Abstimmen\" l\u00E4sst sich das \u00E4ndern.", list);
     AppendStatus(buf);
 }
 
@@ -2475,6 +2476,324 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
         break;
     }
     return FALSE;
+}
+
+//=============================================================================
+// ABSTIMMEN - was ein Geraet bei der gerade gewaehlten gemeinsamen Farbe bekommt
+//
+// Bleibt neben dem Hauptfenster offen und sperrt es nicht: Farbe waehlen, Geraet
+// abstimmen, naechste Farbe. Gespeichert wird beim Dienst, je Geraet und Farbe
+// (src\abstimmung.h); ohne ihn steht im Fenster, dass nichts gemerkt wurde.
+//=============================================================================
+
+#define ID_ABST_GERAET 6400
+#define ID_ABST_REGLER 6410   // Rot, Gruen, Blau, Farbton, Saettigung, Helligkeit
+#define ID_ABST_EINE   6420
+#define ID_ABST_ALLE   6421
+#define ID_ABST_ENDE   6422
+#define ID_TIMER_ABST_SENDEN 6430
+#define ID_TIMER_ABST_SCHAU  6431
+
+struct AbstimmGeraet { const char* id; int kanal; ChannelConfig* c; std::wstring name; };
+struct AbstimmFenster {
+    HWND hWnd = nullptr, hGeraet = nullptr, hRegler[6] = {}, hWert[6] = {}, hText = nullptr, hStand = nullptr;
+    std::vector<AbstimmGeraet> geraete;
+    uint8_t   bei[3] = {0, 0, 0}, ist[3] = {0, 0, 0};
+    double    hsv[3] = {0, 0, 0};   // eigener Stand: bei Grau ginge der Farbton sonst verloren
+    bool      offen = false;        // Regler bewegt, noch nicht geschickt
+    ULONGLONG geschickt = 0;
+};
+static AbstimmFenster g_abst;
+static const RECT kAbstFeld[2] = { {16, 74, 230, 118}, {246, 74, 460, 118} };
+
+static AbstimmGeraet* AbstWahl() {
+    const LRESULT i = SendMessageW(g_abst.hGeraet, CB_GETCURSEL, 0, 0);
+    return i >= 0 && i < (LRESULT)g_abst.geraete.size() ? &g_abst.geraete[(size_t)i] : nullptr;
+}
+
+static void AbstNachHsv() {
+    const double r = g_abst.ist[0] / 255.0, g = g_abst.ist[1] / 255.0, b = g_abst.ist[2] / 255.0;
+    const double hoch = (std::max)({r, g, b}), tief = (std::min)({r, g, b}), d = hoch - tief;
+    if (d > 0) {
+        double h = hoch == r ? (g - b) / d : hoch == g ? 2 + (b - r) / d : 4 + (r - g) / d;
+        g_abst.hsv[0] = h < 0 ? h * 60 + 360 : h * 60;
+    }
+    if (hoch > 0) g_abst.hsv[1] = d / hoch * 100;
+    g_abst.hsv[2] = hoch * 100;
+}
+
+static void AbstAusHsv() {
+    const double h = g_abst.hsv[0] / 60, s = g_abst.hsv[1] / 100, v = g_abst.hsv[2] / 100;
+    for (int i = 0; i < 3; i++) {
+        const double k = fmod((i == 0 ? 5 : i == 1 ? 3 : 1) + h, 6);
+        g_abst.ist[i] = (uint8_t)(255 * (v - v * s * (std::max)(0.0, (std::min)({k, 4 - k, 1.0}))) + 0.5);
+    }
+}
+
+static void AbstZeige() {
+    for (int i = 0; i < 6; i++) {
+        const int w = i < 3 ? g_abst.ist[i] : (int)(g_abst.hsv[i - 3] + 0.5);
+        SendMessageW(g_abst.hRegler[i], TBM_SETPOS, TRUE, w);
+        SetWindowTextW(g_abst.hWert[i], std::to_wstring(w).c_str());
+    }
+    InvalidateRect(g_abst.hWnd, &kAbstFeld[0], FALSE);
+    InvalidateRect(g_abst.hWnd, &kAbstFeld[1], FALSE);
+}
+
+// Was das gewaehlte Geraet bei der gemeinsamen Farbe jetzt bekommt.
+static void AbstLies(uint8_t bei[3], uint8_t ist[3]) {
+    bei[0] = g_state.red; bei[1] = g_state.green; bei[2] = g_state.blue;
+    const AbstimmGeraet* w = AbstWahl();
+    std::copy(bei, bei + 3, ist);
+    if (!w) return;
+    if (w->c->override_active) { ist[0] = w->c->override_r; ist[1] = w->c->override_g; ist[2] = w->c->override_b; }
+    else w->c->abstimmung.Wende(ist[0], ist[1], ist[2]);
+}
+
+static void AbstText() {
+    const AbstimmGeraet* w = AbstWahl();
+    const bool schwarz = !(g_abst.bei[0] | g_abst.bei[1] | g_abst.bei[2]);
+    std::wstring t;
+    if (schwarz) t = L"Schwarz l\u00E4sst sich nicht abstimmen. W\u00E4hle im Hauptfenster eine Farbe.";
+    else if (w && w->c->override_active)
+        t = L"Dieser Kanal hat eine feste Farbe. Verstellst du hier etwas, folgt er wieder der gemeinsamen.";
+    else if (w) {
+        bool hier = false;
+        for (const auto& p : w->c->abstimmung.punkte) hier = hier || std::equal(g_abst.bei, g_abst.bei + 3, p.von);
+        const size_t n = w->c->abstimmung.punkte.size();
+        t = hier ? L"F\u00FCr diese Farbe abgestimmt."
+          : n    ? L"F\u00FCr diese Farbe noch nicht abgestimmt."
+                 : L"Noch nichts abgestimmt: Das Ger\u00E4t bekommt die gemeinsame Farbe.";
+        if (n) t += L" Abgestimmte Farben: " + std::to_wstring(n) + L".";
+    }
+    SetWindowTextW(g_abst.hText, t.c_str());
+}
+
+static void AbstNeu() {
+    AbstLies(g_abst.bei, g_abst.ist);
+    AbstNachHsv();
+    AbstZeige();
+    for (HWND h : g_abst.hRegler) EnableWindow(h, AbstWahl() && (g_abst.bei[0] | g_abst.bei[1] | g_abst.bei[2]));
+    AbstText();
+}
+
+static void AbstAntwort(const json& r, bool eingestellt) {
+    AbstimmGeraet* w = AbstWahl();
+    const wchar_t* t = L"Nicht gemerkt: Der Dienst antwortet nicht.";
+    if (r["ok"] == true && w) {
+        Abstimmung neu;
+        try { namen::LiesPunkte(r.at("abstimmung"), neu); } catch (const std::exception&) {}
+        for (auto& g : g_abst.geraete) {
+            const bool gemeint = !strcmp(g.id, w->id) && (w->kanal < 0 || g.kanal == w->kanal);
+            if (!gemeint) continue;
+            g.c->abstimmung = neu;
+            if (eingestellt) g.c->override_active = false;   // wie beim Dienst
+        }
+        const std::string e = r.value("ergebnis", "");
+        t = r.value("aus", false)       ? L"Gemerkt. Die Beleuchtung ist aus und bleibt es."
+          : !r.value("an", true)        ? L"Gemerkt. Dieses Ger\u00E4t ist im Hauptfenster abgeschaltet."
+          : e == "bestaetigt"           ? L"Gemerkt und vom Ger\u00E4t best\u00E4tigt."
+          : r.value("gesendet", false)  ? L"Gemerkt und geschickt."
+          : g_state.dryRun              ? L"Gemerkt (Probelauf, nichts geschickt)."
+                                        : L"Gemerkt. Das Ger\u00E4t hat nicht geantwortet.";
+    } else if (r.value("fehler", "") != "nicht_erreichbar") t = L"Nicht gemerkt: Der Dienst hat abgelehnt.";
+    g_abst.geschickt = GetTickCount64();
+    SetWindowTextW(g_abst.hStand, t);
+}
+
+static void AbstSende() {
+    KillTimer(g_abst.hWnd, ID_TIMER_ABST_SENDEN);
+    const AbstimmGeraet* w = AbstWahl();
+    if (!g_abst.offen || !w) return;
+    g_abst.offen = false;
+    const json r = g_dienstDialog.Frage(spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, g_abst.ist), 10000);
+    AbstAntwort(r, true);
+    AbstText();
+}
+
+static void AbstFenster(HWND hWnd) {
+    g_abst = AbstimmFenster();
+    g_abst.hWnd = hWnd;
+    SetWindowTextW(hWnd, L"Abstimmen");
+    const BOOL dunkel = TRUE;
+    DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dunkel, sizeof(dunkel));
+
+    auto& l = g_abst.geraete;
+    l.push_back({"maus", -1, &g_config.steelseries, L"Maus"});
+    l.push_back({"tastatur", -1, &g_config.keyboard, L"Tastatur"});
+    l.push_back({"kante", -1, &g_config.edge, L"Tastatur, Kante"});
+    l.push_back({"ram", -1, &g_config.ram[0], L"Arbeitsspeicher"});
+    l.push_back({"aura", -1, &g_config.aura[0], L"Mainboard, alle Kan\u00E4le"});
+    const int kanaele = g_asusHwConfig.valid ? (std::min)(g_asusHwConfig.numChannels, AURA_CONFIG_CHANNELS) : 3;
+    for (int i = 0; i < kanaele; i++) {
+        std::wstring n = L"Mainboard, Kanal " + std::to_wstring(i);
+        if (g_asusHwConfig.valid && g_asusHwConfig.channels[i].name[0]) n += L" (" + Weit(g_asusHwConfig.channels[i].name) + L")";
+        l.push_back({"aura", i, &g_config.aura[i], n});
+    }
+
+    auto text = [&](const wchar_t* t, int x, int y, int b, int h, DWORD stil = 0) {
+        return CreateWindowW(L"STATIC", t, WS_CHILD | WS_VISIBLE | stil, x, y, b, h, hWnd, NULL, NULL, NULL);
+    };
+    text(L"Ger\u00E4t", 16, 19, 60, 18);
+    g_abst.hGeraet = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+        80, 15, 380, 320, hWnd, (HMENU)ID_ABST_GERAET, NULL, NULL);
+    for (const auto& g : l) SendMessageW(g_abst.hGeraet, CB_ADDSTRING, 0, (LPARAM)g.name.c_str());
+    SendMessageW(g_abst.hGeraet, CB_SETCURSEL, 0, 0);
+    text(L"Gemeinsame Farbe", 16, 53, 214, 18);
+    text(L"Bekommt dieses Ger\u00E4t", 246, 53, 214, 18);
+
+    const wchar_t* namen6[6] = { L"Rot", L"Gr\u00FCn", L"Blau", L"Farbton", L"S\u00E4ttigung", L"Helligkeit" };
+    const int      hoechst[6] = { 255, 255, 255, 359, 100, 100 };
+    for (int i = 0; i < 6; i++) {
+        const int y = 134 + i * 30 + (i > 2 ? 12 : 0);
+        text(namen6[i], 16, y + 4, 74, 18);
+        g_abst.hRegler[i] = CreateWindowW(TRACKBAR_CLASSW, namen6[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
+            88, y - 3, 334, 32, hWnd, (HMENU)(INT_PTR)(ID_ABST_REGLER + i), NULL, NULL);
+        static CustomSliderData aussehen[6];
+        aussehen[i] = CustomSliderData();
+        aussehen[i].slider.hWnd = g_abst.hRegler[i];
+        aussehen[i].slider.channel = "RGBXXX"[i];
+        aussehen[i].slider.maxValue = hoechst[i];
+        SetWindowSubclass(g_abst.hRegler[i], SliderSubclassProc, 1, (DWORD_PTR)&aussehen[i]);
+        SendMessageW(g_abst.hRegler[i], TBM_SETRANGE, FALSE, MAKELPARAM(0, hoechst[i]));
+        SendMessageW(g_abst.hRegler[i], TBM_SETPAGESIZE, 0, 5);
+        g_abst.hWert[i] = text(L"", 422, y + 4, 38, 18, SS_RIGHT);
+    }
+    g_abst.hText  = text(L"", 16, 334, 444, 38);
+    g_abst.hStand = text(L"", 16, 376, 444, 18);
+    auto knopf = [&](const wchar_t* t, int x, int b, int id) {
+        CreateWindowW(L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x, 404, b, BTN_H, hWnd, (HMENU)(INT_PTR)id, NULL, NULL);
+    };
+    knopf(L"Diese Farbe zur\u00FCcksetzen", 16, 180, ID_ABST_EINE);
+    knopf(L"Alle Farben zur\u00FCcksetzen", 202, 176, ID_ABST_ALLE);
+    knopf(L"Fertig", 384, 76, ID_ABST_ENDE);
+
+    static HFONT schrift = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    EnumChildWindows(hWnd, [](HWND h, LPARAM f) -> BOOL {
+        SendMessageW(h, WM_SETFONT, f, TRUE);
+        wchar_t k[32] = L"";
+        GetClassNameW(h, k, 32);
+        if (!_wcsicmp(k, L"Button")) { SetWindowSubclass(h, BtnCheckboxSubclassProc, 1, 0); SetWindowTheme(h, L"", L""); }
+        else if (!_wcsicmp(k, L"ComboBox")) SetWindowSubclass(h, ComboSubclassProc, 1, 0);
+        else if (!_wcsicmp(k, L"Static") && h != g_abst.hText) SetWindowSubclass(h, StaticSubclassProc, 1, 0);   // hText bricht um
+        return TRUE;
+    }, (LPARAM)schrift);
+
+    RECT rc = {0, 0, 476, 446}, p;
+    AdjustWindowRectEx(&rc, (DWORD)GetWindowLongW(hWnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hWnd, GWL_EXSTYLE));
+    GetWindowRect(g_state.hWnd, &p);
+    const int b = rc.right - rc.left, h = rc.bottom - rc.top;
+    // Neben das Hauptfenster, damit dessen Farbwahl frei bleibt; sonst so nah es geht.
+    MONITORINFO m = {sizeof(m)};
+    GetMonitorInfoW(MonitorFromWindow(g_state.hWnd, MONITOR_DEFAULTTONEAREST), &m);
+    int x = p.right + 8;
+    if (x + b > m.rcWork.right) x = p.left - 8 - b;
+    if (x < m.rcWork.left) x = m.rcWork.right - b;
+    const int y = (std::max)(m.rcWork.top, (std::min)(p.top, m.rcWork.bottom - h));
+    SetWindowPos(hWnd, NULL, x, y, b, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    AbstNeu();
+    SetTimer(hWnd, ID_TIMER_ABST_SCHAU, 250, NULL);
+}
+
+static INT_PTR CALLBACK AbstimmDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    static const HBRUSH grund = CreateSolidBrush(RGB(30, 34, 46));
+    switch (msg) {
+    case WM_INITDIALOG:
+        AbstFenster(hWnd);
+        return TRUE;
+
+    case WM_CTLCOLORDLG: case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: case WM_CTLCOLORLISTBOX:
+        SetTextColor((HDC)wParam, RGB(220, 225, 235));
+        SetBkColor((HDC)wParam, RGB(30, 34, 46));
+        return (INT_PTR)grund;
+
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hWnd, &ps);
+        const uint8_t* f[2] = { g_abst.bei, g_abst.ist };
+        for (int i = 0; i < 2; i++) {
+            const HBRUSH innen = CreateSolidBrush(RGB(f[i][0], f[i][1], f[i][2])), rand = CreateSolidBrush(RGB(90, 98, 120));
+            FillRect(dc, &kAbstFeld[i], innen);
+            FrameRect(dc, &kAbstFeld[i], rand);
+            DeleteObject(innen); DeleteObject(rand);
+        }
+        EndPaint(hWnd, &ps);
+        return TRUE;
+    }
+
+    case WM_HSCROLL: {
+        int i = 0;
+        while (i < 6 && g_abst.hRegler[i] != (HWND)lParam) i++;
+        if (i == 6) return TRUE;
+        const int w = (int)SendMessageW((HWND)lParam, TBM_GETPOS, 0, 0);
+        const int bisher = i < 3 ? g_abst.ist[i] : (int)(g_abst.hsv[i - 3] + 0.5);
+        if (w != bisher) {
+            if (i < 3) { g_abst.ist[i] = (uint8_t)w; AbstNachHsv(); }
+            else       { g_abst.hsv[i - 3] = w; AbstAusHsv(); }
+            AbstZeige();
+            g_abst.offen = true;
+        }
+        // Losgelassen: gleich. Sonst erst, wenn der Regler kurz steht; jede Sendung
+        // kostet die Tastatur einen Schreibvorgang.
+        if (LOWORD(wParam) == TB_ENDTRACK) AbstSende();
+        else if (g_abst.offen) SetTimer(hWnd, ID_TIMER_ABST_SENDEN, 400, NULL);
+        return TRUE;
+    }
+
+    case WM_TIMER:
+        if (wParam == ID_TIMER_ABST_SENDEN) AbstSende();
+        else if (wParam == ID_TIMER_ABST_SCHAU) {
+            if (IsWindowVisible(hWnd) && !IsWindowVisible(g_state.hWnd)) { SendMessageW(hWnd, WM_CLOSE, 0, 0); return TRUE; }
+            // Die gemeinsame Farbe wechselt im Hauptfenster oder durch ein anderes Programm.
+            const HWND halt = GetCapture();
+            if (g_abst.offen || (halt && IsChild(hWnd, halt)) || GetTickCount64() - g_abst.geschickt < 1500) return TRUE;
+            uint8_t bei[3], ist[3];
+            AbstLies(bei, ist);
+            if (!std::equal(bei, bei + 3, g_abst.bei)) SetWindowTextW(g_abst.hStand, L"");
+            if (!std::equal(bei, bei + 3, g_abst.bei) || !std::equal(ist, ist + 3, g_abst.ist)) AbstNeu();
+        }
+        return TRUE;
+
+    case WM_COMMAND: {
+        const int id = LOWORD(wParam);
+        if (id == ID_ABST_GERAET && HIWORD(wParam) == CBN_SELCHANGE) {
+            SetWindowTextW(g_abst.hStand, L"");
+            AbstNeu();
+        } else if (id == ID_ABST_GERAET && HIWORD(wParam) == CBN_DROPDOWN) AbstSende();   // noch fuer das bisherige Geraet
+        else if (id == ID_ABST_EINE || id == ID_ABST_ALLE) {
+            const AbstimmGeraet* w = AbstWahl();
+            if (!w) return TRUE;
+            g_abst.offen = false;
+            KillTimer(hWnd, ID_TIMER_ABST_SENDEN);
+            json a = spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, nullptr);
+            if (id == ID_ABST_ALLE) { a.erase("bei"); a.erase("farbe"); a["alle"] = true; }
+            AbstAntwort(g_dienstDialog.Frage(a, 10000), false);
+            AbstNeu();
+        } else if (id == ID_ABST_ENDE || id == IDCANCEL) SendMessageW(hWnd, WM_CLOSE, 0, 0);
+        return TRUE;
+    }
+
+    case WM_CLOSE:
+        AbstSende();
+        DestroyWindow(hWnd);
+        return TRUE;
+
+    case WM_NCDESTROY:
+        g_abst = AbstimmFenster();
+        return TRUE;
+    }
+    return FALSE;
+}
+
+void ZeigeAbstimmung(HWND hWnd) {
+    if (g_abst.hWnd) { SetForegroundWindow(g_abst.hWnd); return; }
+    BYTE vorlage[512] = {0};
+    DLGTEMPLATE* d = (DLGTEMPLATE*)vorlage;
+    d->style = DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    d->cx = 230; d->cy = 220;
+    const HWND h = CreateDialogIndirectParamW(GetModuleHandle(NULL), d, hWnd, AbstimmDlgProc, 0);
+    if (h && IsWindowVisible(hWnd)) ShowWindow(h, SW_SHOW);
 }
 
 //=============================================================================
@@ -3947,7 +4266,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         CreateWindowW(L"BUTTON", L"Tastenfarben", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             gx+278, btnY2, 110, BTN_H, hWnd, (HMENU)ID_BTN_KEY_LAYOUT, hInst, NULL);
         CreateWindowW(L"BUTTON", L"Energie", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            gx+394, btnY2, 90, BTN_H, hWnd, (HMENU)ID_BTN_POWER_MGR, hInst, NULL);
+            gx+394, btnY2, 80, BTN_H, hWnd, (HMENU)ID_BTN_POWER_MGR, hInst, NULL);
+        CreateWindowW(L"BUTTON", L"Abstimmen", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            gx+480, btnY2, 100, BTN_H, hWnd, (HMENU)ID_BTN_ABSTIMMEN, hInst, NULL);
         curY = g_cards[2].rect.bottom + GROUP_MARGIN;
 
         // ============= PROFILES & SETTINGS GROUP =============
@@ -4523,6 +4844,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         else if (id == ID_BTN_POWER_MGR) {
             ShowPowerMgrDialog(hWnd);
         }
+        else if (id == ID_BTN_ABSTIMMEN) ZeigeAbstimmung(hWnd);
         else if (id == ID_BTN_KEY_LAYOUT) {
             // Per-key lighting. The dialog reads the layout from the device and
             // reports only what it read back, so nothing is claimed here.
@@ -4688,6 +5010,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // dann die alte, und die naechste Nachfrage bringt den Stand noch einmal.
         if (offen || g_reglerWartet || !IsWindowEnabled(hWnd)) return 0;
         const bool erster = g_nummer == -1;
+        const json vorher = spiegel::Setzen(g_state, g_config.lightsOff);
         Lichtstand st = g_state;
         bool aus = g_config.lightsOff;
         if (!spiegel::Uebernimm(d->stand, st, aus)) { LogDebug("[dienst] Antwort auf stand nicht lesbar"); return 0; }
@@ -4699,7 +5022,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (erster) {
             if (aus) AppendStatus(L"Die Beleuchtung ist ausgeschaltet.");
             AppendOverrideNotice();
-        } else if (!wParam) {
+        } else if (!wParam && spiegel::Setzen(st, aus) != vorher) {   // eine Abstimmung aendert den Lichtstand nicht
             AppendStatus(aus ? L"Von einem anderen Programm ausgeschaltet."
                              : (L"Von einem anderen Programm ge\u00E4ndert: " + Weit(namen::Farbe(st.red, st.green, st.blue))).c_str());
         }
@@ -5452,6 +5775,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0)) {
         // Enable Tab/Arrow key navigation and Enter to activate buttons
+        if (g_abst.hWnd && IsDialogMessageW(g_abst.hWnd, &msg)) continue;
         if (!IsDialogMessage(g_state.hWnd, &msg)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);

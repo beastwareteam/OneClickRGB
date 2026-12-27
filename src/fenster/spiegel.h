@@ -59,6 +59,7 @@ inline bool Uebernimm(const json& e, RGBConfig& cfg, AsusHardwareConfig& board) 
             c.blue_adjust = k.at("korrektur").at("b").get<int>();
             c.override_active = !k.at("farbe").is_null();
             if (c.override_active && !namen::LiesFarbe(k["farbe"].get<std::string>(), c.override_r, c.override_g, c.override_b)) return false;
+            if (k.contains("abstimmung") && !namen::LiesPunkte(k["abstimmung"], c.abstimmung)) return false;
             aura[n] = c;
             if (k.at("vorhanden").get<bool>()) {
                 b.channels[n].present = true;
@@ -67,6 +68,15 @@ inline bool Uebernimm(const json& e, RGBConfig& cfg, AsusHardwareConfig& board) 
             }
         }
         const uint8_t modus = e.at("tasten_modus").is_null() ? (uint8_t)0xFF : e["tasten_modus"].get<uint8_t>();
+        Abstimmung uebrige[4];
+        const char* const namen4[4] = { "maus", "tastatur", "kante", "ram" };
+        if (e.contains("abstimmung"))
+            for (int i = 0; i < 4; i++)
+                if (!namen::LiesPunkte(e["abstimmung"].at(namen4[i]), uebrige[i])) return false;
+        cfg.steelseries.abstimmung = uebrige[0];
+        cfg.keyboard.abstimmung = uebrige[1];
+        cfg.edge.abstimmung = uebrige[2];
+        for (auto& c : cfg.ram) c.abstimmung = uebrige[3];
         for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) cfg.aura[i] = aura[i];
         cfg.kbCustomMode = modus;
         board = b;
@@ -80,6 +90,14 @@ inline json Kanal(int nummer, const ChannelConfig& c, bool zeigen) {
     json a = { {"befehl", "kanal"}, {"nummer", nummer}, {"an", c.enabled}, {"zeigen", zeigen}, {"farbe", nullptr},
                {"korrektur", { {"r", c.red_adjust}, {"g", c.green_adjust}, {"b", c.blue_adjust} }} };
     if (c.override_active) a["farbe"] = namen::Farbe(c.override_r, c.override_g, c.override_b);
+    return a;
+}
+
+// kanal < 0: das Geraet hat keine, oder alle sind gemeint. nach == nullptr: vergessen.
+inline json Abstimmen(const char* geraet, int kanal, const uint8_t bei[3], const uint8_t* nach) {
+    json a = { {"befehl", "abstimmen"}, {"geraet", geraet}, {"bei", namen::Farbe(bei[0], bei[1], bei[2])}, {"farbe", nullptr} };
+    if (nach) a["farbe"] = namen::Farbe(nach[0], nach[1], nach[2]);
+    if (kanal >= 0) a["kanal"] = kanal;
     return a;
 }
 

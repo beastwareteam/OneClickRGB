@@ -48,6 +48,7 @@ private:
     json Einstellungen();
     json EinKanal(int n);
     json Kanal(const json& a);
+    json Abstimmen(const json& a);
     json TastenLesen(const json& a);
     json TastenSetzen(const json& a);
     json LiesTasten(std::unique_lock<std::mutex>& l);

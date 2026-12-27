@@ -187,11 +187,14 @@ public:
         j["lastProfile"]    = lastProfile;
 
         auto chOut = [](const ChannelConfig& c) -> json {
-            return {{"name", c.name}, {"enabled", c.enabled},
+            json o = {{"name", c.name}, {"enabled", c.enabled},
                     {"r", c.red_adjust}, {"g", c.green_adjust},
                     {"b", c.blue_adjust}, {"br", c.brightness},
                     {"ovr", c.override_active},
                     {"or", c.override_r}, {"og", c.override_g}, {"ob", c.override_b}};
+            for (const auto& p : c.abstimmung.punkte)
+                o["abstimmung"].push_back({p.von[0], p.von[1], p.von[2], p.nach[0], p.nach[1], p.nach[2]});
+            return o;
         };
         for (int i = 0; i < 8; i++) j["aura"][i] = chOut(aura[i]);
         for (int i = 0; i < 4; i++) j["ram"][i]  = chOut(ram[i]);
@@ -287,6 +290,19 @@ public:
                 dst.override_r  = (uint8_t)src.value("or", (int)dst.override_r);
                 dst.override_g  = (uint8_t)src.value("og", (int)dst.override_g);
                 dst.override_b  = (uint8_t)src.value("ob", (int)dst.override_b);
+                // Ein Punkt in falscher Form faellt weg, nicht die ganze Datei.
+                dst.abstimmung.punkte.clear();
+                if (src.contains("abstimmung") && src["abstimmung"].is_array())
+                    for (const auto& p : src["abstimmung"]) {
+                        if (!p.is_array() || p.size() != 6) continue;
+                        uint8_t w[6] = {0};
+                        bool gut = true;
+                        for (int i = 0; i < 6; i++) {
+                            gut = gut && p[i].is_number_unsigned() && p[i].get<unsigned>() <= 255;
+                            if (gut) w[i] = (uint8_t)p[i].get<unsigned>();
+                        }
+                        if (gut) dst.abstimmung.Merke(w, w + 3);
+                    }
             };
             if (j.contains("aura") && j["aura"].is_array())
                 for (int i = 0; i < 8 && i < (int)j["aura"].size(); i++)

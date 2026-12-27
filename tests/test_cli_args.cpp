@@ -438,6 +438,58 @@ static void TestRenderCheckAndConfirm() {
 // keeps one of its own. Every ASUS apply path funnels through it, so a
 // regression here is exactly the bug this was written for: the test dialog's
 // setting surviving until the next slider move and no longer.
+static void TestAbstimmung() {
+    group("Abstimmung");
+    auto misst = [](const Abstimmung& a, int r, int g, int b) {
+        uint8_t x = (uint8_t)r, y = (uint8_t)g, z = (uint8_t)b;
+        a.Wende(x, y, z);
+        return (x << 16) | (y << 8) | z;
+    };
+    Abstimmung a;
+    CHECK_EQ(misst(a, 0x12, 0x34, 0x56), 0x123456);
+
+    // Ein Blau mit weniger Gruen: genau so, dunkler ebenso, aehnliche ziehen mit.
+    const uint8_t blau[3] = {0, 34, 255}, satt[3] = {0, 3, 255}, schwarz[3] = {0, 0, 0};
+    CHECK(a.Merke(blau, satt));
+    CHECK_EQ(misst(a, 0, 34, 255), 0x0003FF);
+    CHECK_EQ(misst(a, 0, 17, 128), 0x000180);   // 3 * 128 / 255 = 1,5, knapp darunter
+    const int nah = (misst(a, 0, 60, 255) >> 8) & 0xFF;
+    CHECK(nah > 3 && nah < 30);
+    // Mehr Gruen bleibt mehr Gruen, auch ueber den ganzen Weg bis Cyan.
+    int vorher = 0;
+    bool steigt = true;
+    for (int g = 0; g < 256; g++) { const int w = (misst(a, 0, g, 255) >> 8) & 0xFF; steigt = steigt && w >= vorher; vorher = w; }
+    CHECK(steigt); CHECK_EQ(vorher, 255);
+    // Fremde Farben und "aus" bleiben unberuehrt.
+    CHECK_EQ(misst(a, 0x86, 0xFF, 0x10), 0x86FF10); CHECK_EQ(misst(a, 255, 255, 255), 0xFFFFFF);
+    CHECK_EQ(misst(a, 255, 0, 0), 0xFF0000); CHECK_EQ(misst(a, 0, 0, 0), 0);
+    CHECK(!a.Merke(schwarz, satt)); CHECK_EQ((int)a.punkte.size(), 1);
+
+    // Zwei Punkte stoeren einander nicht, und jeder trifft genau.
+    const uint8_t gelbgruen[3] = {0x86, 0xFF, 0x10}, waermer[3] = {0xC0, 0xB0, 0x00};
+    CHECK(a.Merke(gelbgruen, waermer));
+    CHECK_EQ(misst(a, 0x86, 0xFF, 0x10), 0xC0B000); CHECK_EQ(misst(a, 0, 34, 255), 0x0003FF);
+    // Neu eingestellt ersetzt, vergessen nimmt zurueck.
+    CHECK(a.Merke(blau, blau)); CHECK_EQ((int)a.punkte.size(), 2); CHECK_EQ(misst(a, 0, 34, 255), 0x0022FF);
+    CHECK(a.Vergiss(blau)); CHECK(!a.Vergiss(blau)); CHECK_EQ((int)a.punkte.size(), 1);
+    // Voll ist voll: der aelteste geht.
+    for (int i = 1; i <= 30; i++) { const uint8_t v[3] = {(uint8_t)i, 0, 0}; a.Merke(v, satt); }
+    CHECK_EQ((int)a.punkte.size(), (int)Abstimmung::kHoechstens); CHECK_EQ(a.punkte.back().von[0], 30); CHECK_EQ(a.punkte.front().von[0], 7);
+
+    // Im Kanal: vor der Korrektur, und eine feste Farbe bleibt fest.
+    ChannelConfig c;
+    c.abstimmung.Merke(blau, satt);
+    c.blue_adjust = 50;
+    uint8_t r = 0, g = 0, b = 0;
+    ResolveChannelColor(c, 0, 34, 255, r, g, b);
+    CHECK_EQ(g, 3); CHECK_EQ(b, 127);
+    c.override_active = true; c.override_r = 0; c.override_g = 34; c.override_b = 255;
+    ResolveChannelColor(c, 9, 9, 9, r, g, b);
+    CHECK_EQ(g, 34);
+    ResolveChannelColor(c, 0, 0, 0, r, g, b, true);
+    CHECK_EQ(r + g + b, 0);
+}
+
 static void TestResolveChannelColor() {
     group("ChannelConfig::ResolveChannelColor");
 
@@ -1172,6 +1224,7 @@ int main() {
     TestEdgeModeConfidence();
     TestProbeFlagResolution();
     TestRenderCheckAndConfirm();
+    TestAbstimmung();
     TestResolveChannelColor();
     TestParseRange16();
     TestParseLists();

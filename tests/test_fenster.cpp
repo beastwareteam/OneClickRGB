@@ -67,6 +67,32 @@ static void KanaeleUndTasten() {
     k = Kanaele(); k["kanaele"][5].erase("korrektur"); k["kanaele"][0]["an"] = false;
     CHECK(!spiegel::Uebernimm(k, c, b)); CHECK(c.aura[0].enabled);
 
+    // Abstimmungen: ohne sie wie frueher, mit ihnen je Geraet; eine kaputte aendert nichts.
+    k = Kanaele();
+    k["kanaele"][0]["abstimmung"] = json::array({ { {"bei", "#0022FF"}, {"farbe", "#0003FF"} } });
+    k["abstimmung"] = { {"maus", k["kanaele"][0]["abstimmung"]}, {"tastatur", json::array()}, {"kante", json::array()}, {"ram", k["kanaele"][0]["abstimmung"]} };
+    CHECK(spiegel::Uebernimm(k, c, b)); CHECK(c.aura[0].abstimmung.punkte.size() == 1); CHECK(c.aura[1].abstimmung.punkte.empty());
+    CHECK(c.steelseries.abstimmung.punkte.size() == 1 && c.steelseries.abstimmung.punkte[0].nach[1] == 3); CHECK(c.ram[3].abstimmung.punkte.size() == 1);
+    k["abstimmung"]["maus"][0]["farbe"] = "blau"; CHECK(!spiegel::Uebernimm(k, c, b)); CHECK(c.steelseries.abstimmung.punkte.size() == 1);
+    const uint8_t bei[3] = {0, 34, 255}, nach[3] = {0, 3, 255};
+    CHECK(spiegel::Abstimmen("aura", 1, bei, nach) == json({ {"befehl", "abstimmen"}, {"geraet", "aura"}, {"kanal", 1}, {"bei", "#0022FF"}, {"farbe", "#0003FF"} }));
+    CHECK(spiegel::Abstimmen("maus", -1, bei, nullptr)["farbe"].is_null()); CHECK(!spiegel::Abstimmen("maus", -1, bei, nach).contains("kanal"));
+    CHECK(spiegel::Uebernimm(Kanaele(), c, b)); CHECK(c.steelseries.abstimmung.punkte.empty());
+
+    // Und in der Datei: hin und zurueck, ein kaputter Punkt faellt allein weg.
+    {
+        const std::wstring p = L"abstimmung.test.json";
+        RGBConfig x, y;
+        x.edge.abstimmung.Merke(bei, nach); x.Save(p); y.Load(p);
+        CHECK(y.edge.abstimmung.punkte.size() == 1 && y.edge.abstimmung.punkte[0].nach[1] == 3); CHECK(y.keyboard.abstimmung.punkte.empty());
+        json d; { std::ifstream f(p); d = json::parse(f); }
+        CHECK(!d["keyboard"].contains("abstimmung"));
+        d["edge"]["abstimmung"].push_back({1, 2, 3, 4, 5, 256}); d["edge"]["abstimmung"].push_back("x"); d["red"] = 77;
+        { std::ofstream f(p); f << d; }
+        RGBConfig z; z.Load(p); CHECK(z.edge.abstimmung.punkte.size() == 1); CHECK(z.red == 77);
+        DeleteFileW(p.c_str());
+    }
+
     json a = spiegel::Kanal(1, c.aura[1], false);
     CHECK(a["nummer"] == 1); CHECK(a["farbe"] == "#010203"); CHECK(a["zeigen"] == false); CHECK(a["korrektur"]["g"] == 90);
     CHECK(spiegel::Kanal(0, c.aura[0], true)["farbe"].is_null());

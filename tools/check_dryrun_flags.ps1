@@ -408,7 +408,9 @@ Write-Host "Instanzsperre (zweite Instanz darf die Hardware nicht anfassen):"
 $dump = Join-Path $docsDir 'kbdump.txt'
 if (Test-Path $dump) { Remove-Item $dump -Force }
 
-$held = New-Object System.Threading.Mutex($true, 'Local\OneClickRGB_HidProbe')
+# Laeuft auf diesem Rechner der echte Dienst, haelt er die Sperre; fuer den Test ist das gleich.
+$eigene = $false
+$held = New-Object System.Threading.Mutex($true, 'Local\OneClickRGB_HidProbe', [ref]$eigene)
 try {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $p2 = Start-Process -FilePath $Exe -ArgumentList @('--kbdump') `
@@ -467,7 +469,7 @@ try {
         $fail++
     }
 } finally {
-    $held.ReleaseMutex()
+    if ($eigene) { $held.ReleaseMutex() }
     $held.Dispose()
 }
 

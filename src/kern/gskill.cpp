@@ -140,7 +140,7 @@ bool Geraete::SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) {
             // Apply per-slot color correction
             uint8_t cr = r, cg = g, cb = b;
             if (slot < 4) {
-                cfg.ram[slot].ApplyCorrection(cr, cg, cb);
+                cfg.ram[slot].Faerbe(cr, cg, cb);
             }
 
             uint8_t led_count = ene_read(addr, 0x1C02);

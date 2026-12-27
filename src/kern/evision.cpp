@@ -56,7 +56,7 @@ bool Geraete::SetEVisionKeyboard(uint8_t r, uint8_t g, uint8_t b, uint8_t mode, 
 
     // Apply keyboard color correction
     uint8_t cr = r, cg = g, cb = b;
-    cfg.keyboard.ApplyCorrection(cr, cg, cb);
+    cfg.keyboard.Faerbe(cr, cg, cb);
 
     uint8_t profile = 0;
     EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
@@ -701,7 +701,7 @@ bool Geraete::SetEVisionEdge(uint8_t r, uint8_t g, uint8_t b, uint8_t mode,
     if (mode == EDGE_MODE_OFF) {
         cr = cg = cb = 0;
     } else {
-        cfg.edge.ApplyCorrection(cr, cg, cb);
+        cfg.edge.Faerbe(cr, cg, cb);
     }
 
     // ------------------------------------------------------------------

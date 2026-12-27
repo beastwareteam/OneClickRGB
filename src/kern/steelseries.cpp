@@ -25,7 +25,7 @@ bool Geraete::SetSteelSeries(uint8_t r, uint8_t g, uint8_t b) {
 
     // Apply color correction for SteelSeries
     uint8_t cr = r, cg = g, cb = b;
-    cfg.steelseries.ApplyCorrection(cr, cg, cb);
+    cfg.steelseries.Faerbe(cr, cg, cb);
 
     for (int i = 0; i < 8; i++) {
         uint8_t pkt[8] = {0x1C, 0x27, 0x00, (uint8_t)(1 << i), cr, cg, cb, 0};

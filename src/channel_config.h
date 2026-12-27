@@ -8,6 +8,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "abstimmung.h"
 
 struct ChannelConfig {
     std::string name;
@@ -27,6 +28,15 @@ struct ChannelConfig {
     // channel nobody touched follows the global colour exactly as before.
     bool    override_active = false;
     uint8_t override_r = 0, override_g = 34, override_b = 255;
+
+    // Wie der Benutzer dieses Geraet je Farbe abgestimmt hat.
+    Abstimmung abstimmung;
+
+    // Aus der gemeinsamen Farbe die dieses Geraets: erst seine Abstimmung, dann die Korrektur.
+    void Faerbe(uint8_t& r, uint8_t& g, uint8_t& b) const {
+        abstimmung.Wende(r, g, b);
+        ApplyCorrection(r, g, b);
+    }
 
     // Apply color correction in-place
     void ApplyCorrection(uint8_t& r, uint8_t& g, uint8_t& b) const {
@@ -67,6 +77,7 @@ inline void ResolveChannelColor(const ChannelConfig& c,
         r = c.override_r; g = c.override_g; b = c.override_b;
     } else {
         r = gr; g = gg; b = gb;
+        c.abstimmung.Wende(r, g, b);   // eine feste Farbe ist schon die gewollte
     }
     c.ApplyCorrection(r, g, b);   // handles !enabled -> 0,0,0
 }

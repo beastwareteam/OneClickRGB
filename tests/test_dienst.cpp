@@ -239,6 +239,55 @@ static void Kanaele() {
     wecker.join(); CHECK(r["ok"] == true);
 }
 
+static void Abstimmen() {
+    Anfang(); Steuerung s(Optionen()); s.Start();
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0022FF\"");
+    Tu(s, "\"befehl\":\"kanal\",\"nummer\":1,\"farbe\":\"#0003FF\"");
+
+    // Die Tastatur bekommt ihre eigene Farbe; die gemeinsame bleibt, und die Kante ebenso.
+    json r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"farbe\":\"#0103FF\"");
+    CHECK(r["ok"] == true); CHECK(r["gesendet"] == true); CHECK(r["ergebnis"] == "bestaetigt"); CHECK(r["farbe"] == "#0022FF");
+    CHECK(r["abstimmung"].size() == 1); CHECK(r["abstimmung"][0]["bei"] == "#0022FF"); CHECK(r["abstimmung"][0]["farbe"] == "#0103FF");
+    CHECK(Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"] == "#0103FF");
+    r = Tu(s, "\"befehl\":\"stand\""); CHECK(r["farbe"] == "#0022FF"); CHECK(r["ergebnis"]["maus"] == "gesendet"); CHECK(r["ergebnis"]["kante"] == "bestaetigt");
+    CHECK(Tu(s, "\"befehl\":\"setzen\"")["angewendet"] == false);
+    // Eine fremde Farbe geht unveraendert durch, zurueck gilt wieder die Abstimmung.
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#FF0000\""); CHECK(Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"] == "#FF0000");
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0022FF\""); CHECK(Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"] == "#0103FF");
+
+    // Fuer eine Farbe, die gerade nicht leuchtet: gemerkt, das Licht bleibt.
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"bei\":\"#86FF10\",\"farbe\":\"#C0B000\",\"zeigen\":false");
+    CHECK(r["gesendet"] == false); CHECK(r["ergebnis"] == "unbekannt");
+
+    // Ein Kanal mit fester Farbe folgt danach wieder, sein Nachbar bleibt unberuehrt.
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"aura\",\"kanal\":1,\"farbe\":\"#0003FF\"");
+    CHECK(r["gesendet"] == true);
+    r = Tu(s, "\"befehl\":\"einstellungen\"");
+    CHECK(r["kanaele"][1]["farbe"].is_null()); CHECK(r["kanaele"][1]["abstimmung"][0]["farbe"] == "#0003FF"); CHECK(r["kanaele"][0]["abstimmung"].empty());
+    CHECK(r["abstimmung"]["maus"][0]["bei"] == "#86FF10"); CHECK(r["abstimmung"]["ram"].empty()); CHECK(r["abstimmung"]["tastatur"].size() == 1);
+    Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"aura\",\"farbe\":\"#0004FF\"");
+    r = Tu(s, "\"befehl\":\"einstellungen\""); CHECK(r["kanaele"][0]["abstimmung"].size() == 1); CHECK(r["kanaele"][1]["abstimmung"][0]["farbe"] == "#0004FF");
+
+    // Zuruecknehmen: eine Farbe, dann alle.
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"farbe\":null");
+    CHECK(r["abstimmung"].empty()); CHECK(Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"] == "#0022FF");
+    CHECK(Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"alle\":true")["abstimmung"].empty());
+
+    // Ausgeschaltet: gemerkt, aber dunkel.
+    Tu(s, "\"befehl\":\"aus\""); Writes(); NeuZaehlen();
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"farbe\":\"#111111\"");
+    CHECK(r["ok"] == true); CHECK(r["gesendet"] == false); CHECK(r["aus"] == true); CHECK(Writes() == 0);
+
+    for (const char* u : {"", ",\"geraet\":\"maus\"", ",\"geraet\":\"lampe\",\"farbe\":null", ",\"geraet\":\"maus\",\"kanal\":1,\"farbe\":null",
+                          ",\"geraet\":\"aura\",\"kanal\":8,\"farbe\":null", ",\"geraet\":\"maus\",\"farbe\":\"rot\"",
+                          ",\"geraet\":\"maus\",\"farbe\":null,\"alle\":true", ",\"geraet\":\"maus\",\"alle\":true,\"bei\":\"#010101\"",
+                          ",\"geraet\":\"maus\",\"farbe\":\"#111111\",\"bei\":\"#000000\""}) {
+        const json w = Tu(s, std::string("\"befehl\":\"abstimmen\"") + u); if (!Fehler(w, "ungueltig")) printf("  nicht abgewiesen: %s\n", u);
+        CHECK(Fehler(w, "ungueltig"));
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+}
+
 static void Tasten() {
     Anfang(); Steuerung s(Optionen()); s.Start();
     Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\"");
@@ -350,7 +399,7 @@ static void Ablage() {
 
 int main() {
     Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
-    Kanaele(); Tasten(); MeldungenUndNummer();
+    Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;

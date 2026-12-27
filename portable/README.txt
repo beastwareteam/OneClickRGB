@@ -1,4 +1,4 @@
-OneClickRGB v4.0.1
+OneClickRGB v4.1.0
 ==================
 
 INHALT
@@ -30,6 +30,13 @@ Alles bleibt in diesem Ordner. Einstellungen, Profile und Protokoll liegen in
 Der Dienst hat Administratorrechte. Andere Programme können diesen Ordner
 ändern; ein Schadprogramm könnte den Dienst austauschen. Wer das ausschließen
 will, nimmt den Installer.
+
+
+FARBEN ABSTIMMEN
+----------------
+Sieht eine Farbe auf einem Gerät anders aus als auf den übrigen: Farbe wählen,
+"Abstimmen" klicken, Gerät wählen und an den Reglern ziehen, bis es passt. Das
+gilt für genau diese Farbe und kommt mit ihr wieder. Andere Farben ebenso.
 
 
 NEUE VERSION ODER ANDERER ORDNER

@@ -24,8 +24,9 @@ Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `too
 | `aus` | merkt sich den Stand und schaltet dunkel |
 | `zurueck` | stellt den Stand vor `aus` wieder her |
 | `anwenden` | setzt die Geräte zurück und schreibt den Stand neu |
-| `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, Korrektur und eigener Farbe, dazu das Board |
+| `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, Korrektur, eigener Farbe und Abstimmung, dazu das Board und die Abstimmung der übrigen Geräte |
 | `kanal` | ändert einen Aura-Kanal, siehe unten |
+| `abstimmen` | legt fest, was ein Gerät bei einer bestimmten gemeinsamen Farbe bekommt, siehe unten |
 | `tasten_lesen` | die Tasten, die die Tastatur meldet, mit Farbe, dazu das aktive Profil |
 | `tasten_setzen` | schreibt Farben einzelner Tasten in die Tabelle der Tastatur und liest sie zurück |
 | `meldungen` | die letzten höchstens 100 Zeilen des Dienstes; `seit` gibt nur neuere als diese Nummer |
@@ -47,6 +48,15 @@ Felder von `kanal`: `nummer` (0 bis 7, Pflicht), `an`, `korrektur` (z. B. `{"r":
 neutral), `farbe` (`"#RRGGBB"` oder `null`: folgt wieder der gemeinsamen Farbe), `zeigen` (`false` merkt nur). Bei
 ausgeschalteter Beleuchtung bleibt der Kanal dunkel. `gesendet` sagt, ob etwas abgeschickt wurde.
 
+Felder von `abstimmen`: `geraet` (Pflicht, wie bei `an`), `kanal` (nur bei `aura`; ohne ihn alle Kanäle), `bei` (die
+gemeinsame Farbe, für die es gilt; ohne sie die jetzige, Schwarz geht nicht) und `farbe` (was das Gerät dann bekommt;
+`null` vergisst die Einstellung). `"alle": true` statt `farbe` vergisst alle Farben des Geräts. `zeigen: false` merkt nur.
+Gemerkt werden bis zu 24 Farben je Gerät, danach fällt die älteste weg. Die eingestellte Farbe kommt genau so an; ähnliche
+Farbtöne ziehen abgeschwächt mit, fremde bleiben. `helligkeit` und `korrektur` gelten zusätzlich. Ein Kanal mit fester
+`farbe` folgt danach wieder der gemeinsamen. Die Antwort nennt unter `abstimmung` alle Farben des Geräts.
+
+    {"v":1,"befehl":"abstimmen","geraet":"maus","bei":"#86FF10","farbe":"#B4DC00"}
+
 Felder von `tasten_setzen`: `farben` nennt Tasten als `"Spalte,Reihe"`, z. B. `{"0,1": "#FF0000"}`; nicht genannte Tasten
 behalten ihre Farbe. `modus` ist 0, 4, 9, 19, 20 oder `null`. Allein geschickt wird er nur gemerkt. Welcher dieser Modi die
 Tastenfarben anzeigt, ist nicht gemessen; `bestaetigt` belegt den Speicher der Tastatur, nicht das Licht.
@@ -55,7 +65,7 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 
     {"v":1,"befehl":"setzen","farbe":"#0022FF"}
 
-    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.0.1",
+    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.1.0",
      "farbe":"#0022FF","helligkeit":4,"tempo":2,"tastatur":"static","kante":"static",
      "an":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
      "ergebnis":{"aura":"gesendet","maus":"gesendet","tastatur":"bestaetigt","kante":"bestaetigt","ram":"gesendet"}}

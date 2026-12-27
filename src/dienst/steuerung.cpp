@@ -337,7 +337,7 @@ json Steuerung::EinKanal(int n) {
     const bool da = board_.valid && n < board_.numChannels;
     json k = { {"nummer", n}, {"vorhanden", da}, {"an", c.enabled},
                {"korrektur", { {"r", c.red_adjust}, {"g", c.green_adjust}, {"b", c.blue_adjust} }},
-               {"farbe", nullptr} };
+               {"farbe", nullptr}, {"abstimmung", Punkte(c.abstimmung)} };
     if (c.override_active) k["farbe"] = namen::Farbe(c.override_r, c.override_g, c.override_b);
     if (da) { k["name"] = board_.channels[n].name; k["leds"] = board_.channels[n].ledCount; }
     return k;
@@ -348,7 +348,9 @@ json Steuerung::Einstellungen() {
     for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) k.push_back(EinKanal(i));
     json r = { {"board", { {"erkannt", board_.valid}, {"firmware", board_.valid ? board_.firmware : ""},
                            {"kanaele", board_.valid ? board_.numChannels : 0} }},
-               {"kanaele", k}, {"tasten_modus", nullptr}, {"nummer", aenderung_} };
+               {"kanaele", k}, {"tasten_modus", nullptr}, {"nummer", aenderung_},
+               {"abstimmung", { {"maus", Punkte(cfg_.steelseries.abstimmung)}, {"tastatur", Punkte(cfg_.keyboard.abstimmung)},
+                                {"kante", Punkte(cfg_.edge.abstimmung)}, {"ram", Punkte(cfg_.ram[0].abstimmung)} }} };
     if (cfg_.kbCustomMode != 0xFF) r["tasten_modus"] = cfg_.kbCustomMode;
     return r;
 }
@@ -393,6 +395,63 @@ json Steuerung::Kanal(const json& a) {
     if (!gesendet && stand_.enableAura) befund_.aura = Ergebnis::Unbekannt;
     Speichere(l);
     return { {"kanal", EinKanal(n)}, {"gesendet", gesendet}, {"aus", cfg_.lightsOff}, {"nummer", aenderung_} };
+}
+
+// Was ein Geraet bei der gemeinsamen Farbe "bei" bekommen soll. Geschrieben wird
+// danach nur dieses eine: jede Anwendung kostet die Tastatur einen Schreibvorgang.
+json Steuerung::Abstimmen(const json& a) {
+    NurFelder(a, {"geraet", "kanal", "bei", "farbe", "alle", "zeigen"});
+    if (!a.contains("geraet")) Weise("ungueltig", "geraet fehlt");
+    const std::string id = Text(a, "geraet");
+    const Teil* t = nullptr;
+    for (const auto& k : kTeile) if (id == k.id) t = &k;
+    if (!t) Weise("ungueltig", "geraet: " + id.substr(0, 40));
+    const bool aura = id == "aura", alle = Wahr(a, "alle", false), zeigen = Wahr(a, "zeigen", true);
+    if (a.contains("kanal") && !aura) Weise("ungueltig", "kanal gibt es nur bei aura");
+    const int kanal = a.contains("kanal") ? Zahl(a, "kanal", AURA_CONFIG_CHANNELS - 1) : -1;
+    if (alle == a.contains("farbe")) Weise("ungueltig", "entweder farbe oder alle");
+    if (alle && a.contains("bei")) Weise("ungueltig", "alle vergisst jede Farbe, bei passt nicht dazu");
+    uint8_t von[3] = {0, 0, 0}, nach[3] = {0, 0, 0};
+    if (a.contains("bei")) Farbe(a, "bei", von[0], von[1], von[2]);
+    const bool merken = !alle && !a["farbe"].is_null();
+    if (merken) Farbe(a, "farbe", nach[0], nach[1], nach[2]);
+
+    std::unique_lock<std::mutex> l(m_);
+    Allein allein(*this, l);
+    if (!a.contains("bei")) { von[0] = stand_.red; von[1] = stand_.green; von[2] = stand_.blue; }
+    if (!alle && !(von[0] | von[1] | von[2])) Weise("ungueltig", "Schwarz ist aus und laesst sich nicht abstimmen");
+
+    std::vector<ChannelConfig*> ziele;
+    if (id == "maus") ziele = { &cfg_.steelseries };
+    else if (id == "tastatur") ziele = { &cfg_.keyboard };
+    else if (id == "kante") ziele = { &cfg_.edge };
+    else if (id == "ram") for (auto& c : cfg_.ram) ziele.push_back(&c);
+    else for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) if (kanal < 0 || kanal == i) ziele.push_back(&cfg_.aura[i]);
+    for (ChannelConfig* c : ziele) {
+        if (alle) c->abstimmung.punkte.clear();
+        else if (merken) {
+            c->abstimmung.Merke(von, nach);
+            c->override_active = false;   // eine feste Farbe wuerde die Abstimmung verdecken
+        }
+        else c->abstimmung.Vergiss(von);
+    }
+    Geaendert();
+
+    bool gesendet = false;
+    if (zeigen && !cfg_.lightsOff && stand_.*(t->an)) {
+        Lichtstand nur = stand_;
+        for (const auto& k : kTeile) nur.*(k.an) = &k == t;
+        l.unlock();
+        geraete_.ApplyColors(nur);
+        l.lock();
+        const Ergebnis e = geraete_.befund.*(t->erg);
+        befund_.*(t->erg) = e;
+        gesendet = e == Ergebnis::Gesendet || e == Ergebnis::Bestaetigt || e == Ergebnis::Abweichung;
+    } else if (stand_.*(t->an)) befund_.*(t->erg) = Ergebnis::Unbekannt;
+    Speichere(l);
+    return { {"geraet", id}, {"abstimmung", Punkte(ziele[0]->abstimmung)}, {"gesendet", gesendet},
+             {"ergebnis", Wort(befund_.*(t->erg))}, {"an", stand_.*(t->an)}, {"aus", cfg_.lightsOff},
+             {"farbe", namen::Farbe(stand_.red, stand_.green, stand_.blue)}, {"nummer", aenderung_} };
 }
 
 // Liest, welche Tasten es gibt. Farben: erst die Profilfarbe, die das Geraet gerade
@@ -519,6 +578,7 @@ json Steuerung::Fuehre(const json& a) {
     const std::string b = a["befehl"].get<std::string>();
     if (b == "setzen")        return Setzen(a);
     if (b == "kanal")         return Kanal(a);
+    if (b == "abstimmen")     return Abstimmen(a);
     if (b == "tasten_lesen")  return TastenLesen(a);
     if (b == "tasten_setzen") return TastenSetzen(a);
     if (b == "meldungen")     return Meldungen(a);
