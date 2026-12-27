@@ -277,4 +277,30 @@ inline bool ResolveAsk(const Flag& f, AskKind& out) {
     return ParseAsk(f.value, out);
 }
 
+// Every switch that belongs to OneClickRGBMess.exe. Modifiers (--confirm, --ask,
+// --kbcolor, --kbmode-only) are listed too: alone they are a mistyped measuring
+// command and must be refused, not taken for "open the window".
+inline const char* const* MeasureSwitches(int& count) {
+    static const char* const kSwitches[] = {
+        "--probe", "--probe-interactive", "--identify",
+        "--kbdump", "--kbdump-range", "--kbtest",
+        "--keyidentify", "--keypattern",
+        "--kbmode", "--kbmode-sweep", "--kbmode-only", "--kbcolor",
+        "--edgemode", "--edgemode-sweep", "--edgespeed-sweep", "--edgespeed-mode",
+        "--confirm", "--ask", "--rendercheck", "--unlock-winkey",
+        "--mouse-zones-test", "--switch-test", "--powerinfo",
+        "--audioprobe", "--audioprobe-selftest", "--audioprobe-list", "--audio-endpoint",
+    };
+    count = (int)(sizeof(kSwitches) / sizeof(kSwitches[0]));
+    return kSwitches;
+}
+
+inline bool IsMeasureCommand(const char* cmdline) {
+    int n = 0;
+    const char* const* names = MeasureSwitches(n);
+    for (int i = 0; i < n; i++)
+        if (Find(cmdline, names[i]).present) return true;
+    return false;
+}
+
 } // namespace cli

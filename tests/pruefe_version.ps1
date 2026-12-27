@@ -20,7 +20,7 @@ if ($Nur) { $v; exit 0 }
 
 $fehler = @()
 # Wer hier eine eigene Nummer traegt, laeuft beim naechsten Mal auseinander.
-foreach ($p in 'src\oneclick_rgb_complete.cpp','src\OneClickRGB.rc','installer\OneClickRGB.iss') {
+foreach ($p in 'src\oneclick_rgb_complete.cpp','src\OneClickRGB.rc','src\mess\OneClickRGBMess.rc','installer\OneClickRGB.iss') {
     $i = 0
     foreach ($z in (Lies $p) -split "`r?`n") {
         $i++

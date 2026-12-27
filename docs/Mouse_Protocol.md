@@ -49,7 +49,7 @@ Aus `settings`-JSON-Keys (`*_lighting`) + `effect_index` + `rival_600.migration`
 | 7 | `z7_lighting` | Side Z7 | 7 | 145, 210 |
 
 → Scrollrad + Logo + 6 Seiten-LEDs (links/rechts paarweise nach unten). Diese
-Tabelle ist in [`ProbeMouse()`](../src/hardware_probe.h) fest hinterlegt.
+Tabelle ist in [`ProbeMouse()`](../src/mess/hardware_probe.h) fest hinterlegt.
 
 ## 4. Aktueller Schreibpfad (im Code, funktioniert)
 

@@ -101,7 +101,7 @@ Abgeschlossen:
 
 Verifikation:
 - Build: `build_native.bat` erfolgreich
-- Headless: `OneClickRGB.exe --switch-test=edge` und `--switch-test=mouse` stabil
+- Headless: `OneClickRGBMess.exe --switch-test=edge` und `--switch-test=mouse` stabil
 - Lasttest: 20x Edge + 20x Mouse ohne Exitcode-Fehler
 - GUI-Runtime: Fensterstart + Screenshot (`docs/screenshots/capture_window.ps1`) erfolgreich
 

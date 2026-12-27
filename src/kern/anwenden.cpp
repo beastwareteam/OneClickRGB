@@ -1,6 +1,23 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "kern/geraete.h"
 
+Lichtstand LichtstandAus(const RGBConfig& cfg) {
+    Lichtstand st;
+    st.red        = cfg.red;
+    st.green      = cfg.green;
+    st.blue       = cfg.blue;
+    st.brightness = cfg.brightness;
+    st.speed      = cfg.speed;
+    st.kbMode     = cfg.kbMode;
+    st.edgeMode   = NormalizeEdgeMode(cfg.edgeMode);
+    st.enableAura     = cfg.enableAura;
+    st.enableMouse    = cfg.enableMouse;
+    st.enableKeyboard = cfg.enableKeyboard;
+    st.enableRAM      = cfg.enableRAM;
+    st.enableEdge     = cfg.enableEdge;
+    return st;
+}
+
 //=============================================================================
 // DRY-RUN GUARD
 //

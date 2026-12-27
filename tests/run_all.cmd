@@ -50,7 +50,7 @@ echo.
 echo ################################################
 echo # 4/5  Dry-Run-Wache am fertigen Binary
 echo ################################################
-if not exist "%~dp0..\ausgabe\OneClickRGB.exe" (
+if not exist "%~dp0..\ausgabe\OneClickRGBMess.exe" (
     echo [SKIP] kein Binary vorhanden
     set /a FAIL+=1
 ) else (
@@ -67,6 +67,8 @@ if errorlevel 1 set /a FAIL+=1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_kern.ps1"
 if errorlevel 1 set /a FAIL+=1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGB.exe"
+if errorlevel 1 set /a FAIL+=1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGBMess.exe"
 if errorlevel 1 set /a FAIL+=1
 
 echo.

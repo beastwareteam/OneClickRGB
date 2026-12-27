@@ -17,8 +17,8 @@ if errorlevel 1 (
 )
 
 echo [3/3] Starting mouse switch test...
-echo Command: OneClickRGB.exe --switch-test=mouse
-"%~dp0ausgabe\OneClickRGB.exe" --switch-test=mouse
+echo Command: OneClickRGBMess.exe --switch-test=mouse
+"%~dp0ausgabe\OneClickRGBMess.exe" --switch-test=mouse
 
 echo.
 echo Check sequence (13s): OFF(2s) -> BLUE(4s) -> RED(4s) -> OFF(3s)

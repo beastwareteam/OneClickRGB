@@ -13,6 +13,7 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 ### Geändert
 
 - Die Schreibwege zu den Geräten liegen als eigener Kern in `src/kern`, ohne Fenster und ohne globalen Zustand.
+- Alle Mess- und Testschalter liegen in einem eigenen Programm, `OneClickRGBMess.exe`. Das Fenster weist sie ab.
 
 ### Behoben
 

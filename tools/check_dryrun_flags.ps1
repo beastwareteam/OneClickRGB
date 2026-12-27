@@ -22,7 +22,7 @@
     alten strstr-Matching hat es das getan.
 
     Aufruf:  .\tools\check_dryrun_flags.ps1
-             .\tools\check_dryrun_flags.ps1 -Exe .\ausgabe\OneClickRGB.exe
+             .\tools\check_dryrun_flags.ps1 -Exe .\ausgabe\OneClickRGBMess.exe
 #>
 
 [CmdletBinding()]
@@ -36,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if ([string]::IsNullOrWhiteSpace($Exe)) {
-    $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGB.exe"
+    $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGBMess.exe"
 }
 
 if (-not (Test-Path $Exe)) {
@@ -337,9 +337,8 @@ foreach ($c in $cases) {
 }
 
 # --- Tokenizer am fertigen Binary -------------------------------------------
-# "--kbmode-sweep5" ist kein Flag. Es darf keinen Sweep starten - stattdessen
-# faellt WinMain durch zur GUI. Der Prozess wird nach kurzer Zeit beendet; da
-# --dry-run gesetzt ist, geht dabei nichts an die Hardware.
+# "--kbmode-sweep5" ist kein Flag. Es darf keinen Sweep starten, das
+# Messwerkzeug beendet sich mit "Aufruf unbrauchbar" (Exit 2).
 Write-Host ""
 Write-Host "Tokenizer (kein Sweep bei vertipptem Flag):"
 $probe = Join-Path $docsDir 'kbmode_probe.txt'
@@ -347,17 +346,33 @@ if (Test-Path $probe) { Remove-Item $probe -Force }
 
 $p = Start-Process -FilePath $Exe -ArgumentList @('--dry-run','--kbmode-sweep5') `
                    -WorkingDirectory $workDir -PassThru
-Start-Sleep -Seconds 4
-$stillRunning = -not $p.HasExited
+$stillRunning = -not $p.WaitForExit(8000)
 if ($stillRunning) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
 if (Test-Path $probe) {
     Write-Host "  FAIL '--kbmode-sweep5' hat den kbmode-Probe gestartet (Report wurde geschrieben)" -ForegroundColor Red
     $fail++
+} elseif ($stillRunning -or $p.ExitCode -ne 2) {
+    Write-Host "  FAIL '--kbmode-sweep5' wurde nicht abgewiesen (Exit 2 erwartet)" -ForegroundColor Red
+    $fail++
 } else {
-    $note = if ($stillRunning) { "GUI gestartet und beendet - kein Probe-Report" } else { "kein Probe-Report" }
-    Write-Host "  OK   '--kbmode-sweep5' startet keinen Sweep ($note)" -ForegroundColor Green
+    Write-Host "  OK   '--kbmode-sweep5' startet keinen Sweep (Exit 2, kein Probe-Report)" -ForegroundColor Green
     $pass++
+}
+
+# --- Das Fenster misst nicht ------------------------------------------------
+# Bis 3.6.0 lagen die Messschalter im Fensterprogramm. Bekommt es heute einen,
+# muss es sich beenden: ein Fenster, das stattdessen aufgeht, schreibt Farben.
+# --dry-run steht dabei, damit auch der Fehlerfall nichts an die Geraete sendet.
+Write-Host ""
+Write-Host "Fenster weist Messschalter ab:"
+$fenster = Join-Path (Split-Path -Parent $Exe) 'OneClickRGB.exe'
+foreach ($a in '--kbdump', '--switch-test=edge', '--powerinfo') {
+    $pf = Start-Process -FilePath $fenster -ArgumentList @('--dry-run', $a) -WorkingDirectory $workDir -PassThru
+    $zu = $pf.WaitForExit(8000)
+    if (-not $zu) { Stop-Process -Id $pf.Id -Force -ErrorAction SilentlyContinue }
+    if ($zu -and $pf.ExitCode -eq 2) { Write-Host "  OK   OneClickRGB.exe $a -> Exit 2" -ForegroundColor Green; $pass++ }
+    else { Write-Host "  FAIL OneClickRGB.exe $a wurde nicht abgewiesen" -ForegroundColor Red; $fail++ }
 }
 
 # --- Instanzsperre ----------------------------------------------------------

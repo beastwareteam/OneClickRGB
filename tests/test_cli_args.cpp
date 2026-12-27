@@ -1143,6 +1143,19 @@ static void TestAudioProbeArgs() {
     }
 }
 
+// The window refuses these, the measuring tool runs them.
+static void TestMeasureCommand() {
+    CHECK(cli::IsMeasureCommand("--kbdump"));
+    CHECK(cli::IsMeasureCommand("--dry-run --switch-test=edge"));
+    CHECK(cli::IsMeasureCommand("--identify=mouse:3"));
+    CHECK(cli::IsMeasureCommand("--confirm"));
+    CHECK(!cli::IsMeasureCommand(""));
+    CHECK(!cli::IsMeasureCommand(nullptr));
+    CHECK(!cli::IsMeasureCommand("--minimized"));
+    CHECK(!cli::IsMeasureCommand("--dry-run --no-apply --foreground"));
+    CHECK(!cli::IsMeasureCommand("--kbmode-sweep5"));
+}
+
 int main() {
     printf("OneClickRGB unit tests (cli_args.h, effect_limits.h, channel_config.h,\n");
     printf("keyboard_layout.h)\n");
@@ -1170,6 +1183,7 @@ int main() {
     TestBoardGeometry();
     TestKeyIdentifyArgs();
     TestAudioProbeArgs();
+    TestMeasureCommand();
 
     printf("\n------------------------------------------------\n");
     if (g_failures == 0) {

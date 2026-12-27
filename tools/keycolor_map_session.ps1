@@ -54,7 +54,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-if ([string]::IsNullOrWhiteSpace($Exe)) { $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGB.exe" }
+if ([string]::IsNullOrWhiteSpace($Exe)) { $Exe = Join-Path $scriptDir "..\ausgabe\OneClickRGBMess.exe" }
 if (-not (Test-Path $Exe)) {
     Write-Host "Executable nicht gefunden: $Exe" -ForegroundColor Red
     Write-Host "Vorher build_native.bat laufen lassen."

@@ -1,0 +1,38 @@
+// Ressourcen des Messwerkzeugs
+#include <windows.h>
+#include "version.h"
+
+101 ICON "OneClickRGB.ico"
+
+// Dasselbe Manifest wie das Fenster: ohne Adminrechte bleibt der RAM stumm.
+1 RT_MANIFEST "OneClickRGB.manifest"
+
+// Version Info
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION OCRGB_VERSION_MAJOR,OCRGB_VERSION_MINOR,OCRGB_VERSION_PATCH,0
+PRODUCTVERSION OCRGB_VERSION_MAJOR,OCRGB_VERSION_MINOR,OCRGB_VERSION_PATCH,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "BeastWareTeam"
+            VALUE "FileDescription", "OneClickRGB Messwerkzeug"
+            VALUE "FileVersion", OCRGB_VERSION_TEXT ".0"
+            VALUE "InternalName", "OneClickRGBMess"
+            VALUE "LegalCopyright", "Copyright (C) 2026 BeastWareTeam"
+            VALUE "OriginalFilename", "OneClickRGBMess.exe"
+            VALUE "ProductName", "OneClickRGB"
+            VALUE "ProductVersion", OCRGB_VERSION_TEXT ".0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

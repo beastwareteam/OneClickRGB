@@ -60,7 +60,7 @@ das darf nicht verwischt werden:
 | EVision Keyboard | **ja** | `EVisionQuery` cmd `0x05`, bereits implementiert |
 | EVision Edge | **ja** | dito, bereits implementiert |
 | G.Skill RAM | **ja** | `ene_read` existiert ([:2058](../src/oneclick_rgb_complete.cpp#L2058)), wird für Modulname und LED-Zahl schon benutzt — nur die Farbregister `0x8100+i*3` werden nie geprüft |
-| ASUS Aura | **nein** | kein bestätigtes GET-Kommando für Direct-Mode-Farben, siehe [hardware_probe.h:158-160](../src/hardware_probe.h#L158) → `WriteAcked` über den `hid_write`-Rückgabewert |
+| ASUS Aura | **nein** | kein bestätigtes GET-Kommando für Direct-Mode-Farben, siehe [hardware_probe.h:158-160](../src/mess/hardware_probe.h#L158) → `WriteAcked` über den `hid_write`-Rückgabewert |
 | SteelSeries | **nein** | Rival-600-Protokoll ist schreibend-only → `WriteAcked` |
 
 Für die beiden `WriteAcked`-Geräte lautet die Statusmeldung **„gesendet
@@ -395,11 +395,11 @@ eintragen, `docs/Keyboard_Protocol.md` Abschnitt 5.4 schließen.
 ### [ ] 4.2 — Identify-Schleife implementieren *(Problem 17, 20)*
 `--probe-interactive` wird bei [:4561](../src/oneclick_rgb_complete.cpp#L4561)
 geparst, aber `RunHardwareProbe(bool /*interactive*/)`
-([hardware_probe.h:583](../src/hardware_probe.h#L583)) verwirft den Parameter —
+([hardware_probe.h:583](../src/mess/hardware_probe.h#L583)) verwirft den Parameter —
 **nichts Interaktives passiert**. Gleichzeitig bewirbt
-[hardware_probe.h:629](../src/hardware_probe.h#L629) genau diesen Schalter als
+[hardware_probe.h:629](../src/mess/hardware_probe.h#L629) genau diesen Schalter als
 Weg, „verified units in config.json zu segnen", und jede Einheit trägt fest
-`"verified": false` ([:357-358](../src/hardware_probe.h#L357)) — es gibt nichts,
+`"verified": false` ([:357-358](../src/mess/hardware_probe.h#L357)) — es gibt nichts,
 was das je umstellen könnte. `IdentifyMouseZone`
 ([:1575](../src/oneclick_rgb_complete.cpp#L1575)) schreibt sein Ergebnis
 nirgendwo hin (`AppendStatus` an eine GUI, die in diesem Modus nie existiert).

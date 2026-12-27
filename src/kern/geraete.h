@@ -1,8 +1,7 @@
 // Der Geraetekern von OneClickRGB.
 //
-// Die Schreibwege zu den Geraeten liegen hier. Ausserhalb sprechen nur noch die
-// Messfunktionen (hardware_probe.h und die Schalter in WinMain) selbst mit der
-// Hardware. Der Kern kennt kein Fenster und keinen globalen Zustand: Einstellungen und
+// Die Schreibwege zu den Geraeten liegen hier. Ausserhalb spricht nur das
+// Messwerkzeug (src/mess) selbst mit der Hardware. Der Kern kennt kein Fenster und keinen globalen Zustand: Einstellungen und
 // Meldeweg bekommt er beim Anlegen, den gewuenschten Lichtstand je Aufruf.
 // tests\pruefe_kern.ps1 haelt das fest.
 #pragma once
@@ -209,6 +208,9 @@ struct Lichtstand {
     bool enableRAM = true;
     bool enableEdge = true;
 };
+
+// Der gespeicherte Lichtstand. Ein unbekannter Kantenmodus wird dabei gueltig.
+Lichtstand LichtstandAus(const RGBConfig& cfg);
 
 //=============================================================================
 // Funktionen ohne Zustand. Der Aufrufer haelt das Geraet offen und die Sperre.

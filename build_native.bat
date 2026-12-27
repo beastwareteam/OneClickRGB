@@ -100,15 +100,9 @@ REM   - System tray
 REM   - All device support
 set SOURCE="%SRC_DIR%\oneclick_rgb_complete.cpp"
 
-REM Fallback to simpler version if complete doesn't exist
-if not exist %SOURCE% (
-    set SOURCE="%SRC_DIR%\oneclick_gui.cpp"
-)
-
 REM Check if source exists
 if not exist %SOURCE% (
     echo ERROR: Source file not found!
-    echo Tried: oneclick_rgb_complete.cpp and oneclick_gui.cpp
     exit /b 1
 )
 
@@ -138,6 +132,11 @@ if exist "%SRC_DIR%\OneClickRGB.rc" (
         echo ERROR: Resource compile failed.
         exit /b 1
     )
+    rc /nologo /i"%SRC_DIR%" /fo"%BUILD_DIR%\OneClickRGBMess.res" "%SRC_DIR%\mess\OneClickRGBMess.rc"
+    if errorlevel 1 (
+        echo ERROR: Resource compile failed.
+        exit /b 1
+    )
     if exist "%BUILD_DIR%\OneClickRGB.res" (
         set RES_FILE="%BUILD_DIR%\OneClickRGB.res"
     ) else (
@@ -148,14 +147,24 @@ if exist "%SRC_DIR%\OneClickRGB.rc" (
 
 REM Output
 set OUTPUT=%BUILD_DIR%\OneClickRGB.exe
+set MESS=%BUILD_DIR%\OneClickRGBMess.exe
 
 echo Source: %SOURCE%
 echo Output: %OUTPUT%
 echo.
 
-cl.exe /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\kern\*.cpp" %RES_FILE% /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb" /link /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS %LIBS%
+REM Kern einmal uebersetzen, dann zwei Programme daraus binden: Fenster und Messwerkzeug.
+set KERN=
+for %%F in ("%SRC_DIR%\kern\*.cpp") do set KERN=!KERN! "%BUILD_DIR%\%%~nF.obj"
+set BAUFEHLER=0
+cl.exe /c /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\mess\oneclick_rgb_mess.cpp" "%SRC_DIR%\kern\*.cpp" /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb"
+if errorlevel 1 set BAUFEHLER=1
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_complete.obj" %KERN% %RES_FILE% %LIBS%
+if errorlevel 1 set BAUFEHLER=1
+if %BAUFEHLER%==0 link.exe /nologo /OUT:"%MESS%" /SUBSYSTEM:WINDOWS "%BUILD_DIR%\oneclick_rgb_mess.obj" %KERN% "%BUILD_DIR%\OneClickRGBMess.res" %LIBS%
+if errorlevel 1 set BAUFEHLER=1
 
-if errorlevel 1 (
+if %BAUFEHLER%==1 (
     echo.
     echo ================================================
     echo BUILD FAILED
@@ -192,6 +201,7 @@ REM der naechste Bau scheiterte an den eigenen .obj mit "Permission denied".
 icacls "%BUILD_DIR%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 for %%D in (modules config) do icacls "%BUILD_DIR%\%%D" /grant *S-1-5-32-545:(RX) /T >nul 2>&1
 icacls "%OUTPUT%" /grant *S-1-5-32-545:(RX) >nul 2>&1
+icacls "%MESS%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\hidapi.dll" icacls "%BUILD_DIR%\hidapi.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\PawnIOLib.dll" icacls "%BUILD_DIR%\PawnIOLib.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
 
@@ -201,6 +211,7 @@ echo BUILD SUCCESSFUL!
 echo ================================================
 echo.
 echo Executable: %OUTPUT%
+echo Messwerkzeug: %MESS%
 echo.
 echo To run (PowerShell): cd ausgabe ; .\OneClickRGB.exe
 echo To run (cmd.exe):    cd ausgabe ^&^& OneClickRGB.exe
