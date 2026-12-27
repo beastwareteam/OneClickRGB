@@ -38,7 +38,7 @@ if /i "%~1"=="referenz" (
     set SRC=%AUS%\v360\src
     set ZIEL=%HIER%v3.6.0.soll
 ) else (
-    for %%F in ("%SRC%\hal\*.cpp" "%SRC%\devices\*.cpp") do set KERN=!KERN! "%%~fF"
+    for %%F in ("%SRC%\kern\*.cpp") do set KERN=!KERN! "%%~fF"
 )
 
 copy /y "%WURZEL%\dependencies\PawnIO\modules\SmbusI801.bin" "%AUS%\" >nul

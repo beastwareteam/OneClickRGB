@@ -79,8 +79,8 @@ if errorlevel 1 (
 REM Set paths relative to script location
 set ROOT_DIR=%~dp0
 set SRC_DIR=%ROOT_DIR%src
-REM Ziel ist ausgabe\, nicht mehr build\: dort vererben sich die Schreibrechte
-REM nicht auf neue Dateien, der Compiler scheitert dann mit "Permission denied".
+REM Ziel ist ausgabe\, nicht mehr build\: dort traegt der Ordner noch das
+REM vererbbare Nur-Lesen-Recht aus frueheren Bauten (siehe unten).
 REM OCRGB_BUILD waehlt einen anderen Zielordner.
 set BUILD_DIR=%ROOT_DIR%ausgabe
 if defined OCRGB_BUILD set BUILD_DIR=%OCRGB_BUILD%
@@ -153,7 +153,7 @@ echo Source: %SOURCE%
 echo Output: %OUTPUT%
 echo.
 
-cl.exe %CFLAGS% %INCLUDES% %SOURCE% %RES_FILE% /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb" /link /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS %LIBS%
+cl.exe /MP %CFLAGS% %INCLUDES% %SOURCE% "%SRC_DIR%\kern\*.cpp" %RES_FILE% /Fo"%BUILD_DIR%\\" /Fd"%BUILD_DIR%\OneClickRGB.pdb" /link /OUT:"%OUTPUT%" /SUBSYSTEM:WINDOWS %LIBS%
 
 if errorlevel 1 (
     echo.
@@ -187,7 +187,10 @@ if exist "%ROOT_DIR%\config\*.json" (
 )
 
 REM Ensure non-elevated users can execute build artifacts (prevents 0xc0000222)
-icacls "%BUILD_DIR%" /grant *S-1-5-32-545:(OI)(CI)(RX) >nul 2>&1
+REM Nie (OI)(CI) am Ordner: neue Dateien bekaemen dann NUR dieses Leserecht, und
+REM der naechste Bau scheiterte an den eigenen .obj mit "Permission denied".
+icacls "%BUILD_DIR%" /grant *S-1-5-32-545:(RX) >nul 2>&1
+for %%D in (modules config) do icacls "%BUILD_DIR%\%%D" /grant *S-1-5-32-545:(RX) /T >nul 2>&1
 icacls "%OUTPUT%" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\hidapi.dll" icacls "%BUILD_DIR%\hidapi.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
 if exist "%BUILD_DIR%\PawnIOLib.dll" icacls "%BUILD_DIR%\PawnIOLib.dll" /grant *S-1-5-32-545:(RX) >nul 2>&1
@@ -199,8 +202,8 @@ echo ================================================
 echo.
 echo Executable: %OUTPUT%
 echo.
-echo To run (PowerShell): cd build ; .\OneClickRGB.exe
-echo To run (cmd.exe):    cd build ^&^& OneClickRGB.exe
+echo To run (PowerShell): cd ausgabe ; .\OneClickRGB.exe
+echo To run (cmd.exe):    cd ausgabe ^&^& OneClickRGB.exe
 echo.
 
 endlocal

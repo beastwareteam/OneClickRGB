@@ -402,6 +402,3 @@ private:
         }
     }
 };
-
-// Global instance - single source of truth for all persistent settings
-inline RGBConfig g_config;

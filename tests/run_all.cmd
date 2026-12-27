@@ -19,31 +19,24 @@ set FAIL=0
 
 echo.
 echo ################################################
-echo # 1/4  Unit-Tests (cli_args.h, effect_limits.h, channel_config.h)
+echo # 1/5  Unit-Tests (cli_args.h, effect_limits.h, channel_config.h)
 echo ################################################
 call "%~dp0run_tests.cmd"
 if errorlevel 1 set /a FAIL+=1
 
 echo.
 echo ################################################
-echo # 2/4  Selbsttest kbdump_diff.ps1
+echo # 2/5  Selbsttest kbdump_diff.ps1
 echo ################################################
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0test_kbdump_diff.ps1"
 if errorlevel 1 set /a FAIL+=1
 
 echo.
 echo ################################################
-echo # 3/4  Build
+echo # 3/5  Build
 echo ################################################
 REM Das laufende OneClickRGB wird nicht mehr beendet: es kommt aus einem anderen
 REM Ordner und sperrt ausgabe\ nicht.
-REM Zusaetzlich das alte .obj wegwerfen. Selbst ohne laufende Instanz scheitert
-REM cl.exe sonst gelegentlich mit "Permission denied" auf
-REM build\oneclick_rgb_complete.obj; loeschen laesst sich die Datei aber immer,
-REM und ein Neuaufbau kostet nichts, weil es hier nur eine Uebersetzungseinheit
-REM gibt. Ein Build, der an einer gesperrten Zwischen-Datei haengt, wuerde sonst
-REM als "Testfehler" durchgehen.
-del /f /q "%~dp0..\ausgabe\oneclick_rgb_complete.obj" >nul 2>&1
 call "%~dp0..\build_native.bat" >"%~dp0build\build.log" 2>&1
 if errorlevel 1 (
     echo [FAIL] Build fehlgeschlagen - siehe tests\build\build.log
@@ -55,7 +48,7 @@ if errorlevel 1 (
 
 echo.
 echo ################################################
-echo # 4/4  Dry-Run-Wache am fertigen Binary
+echo # 4/5  Dry-Run-Wache am fertigen Binary
 echo ################################################
 if not exist "%~dp0..\ausgabe\OneClickRGB.exe" (
     echo [SKIP] kein Binary vorhanden
@@ -64,6 +57,17 @@ if not exist "%~dp0..\ausgabe\OneClickRGB.exe" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\tools\check_dryrun_flags.ps1"
     if errorlevel 1 set /a FAIL+=1
 )
+
+echo.
+echo ################################################
+echo # 5/5  Bytes wie v3.6.0, Grenze des Kerns, eine Version
+echo ################################################
+call "%~dp0aufzeichnung\vergleiche.cmd"
+if errorlevel 1 set /a FAIL+=1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_kern.ps1"
+if errorlevel 1 set /a FAIL+=1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pruefe_version.ps1" -Exe "%~dp0..\ausgabe\OneClickRGB.exe"
+if errorlevel 1 set /a FAIL+=1
 
 echo.
 echo ################################################

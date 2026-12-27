@@ -10,6 +10,14 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 - Byte-Aufzeichnung (`tests\aufzeichnung`): vergleicht, was bei den Geräten ankommt, mit Version 3.6.0.
 - Die Versionsnummer steht nur noch in `src/version.h`.
 
+### Geändert
+
+- Die Schreibwege zu den Geräten liegen als eigener Kern in `src/kern`, ohne Fenster und ohne globalen Zustand.
+
+### Behoben
+
+- `build_native.bat` sperrte mit einem vererbbaren Nur-Lesen-Recht den eigenen nächsten Bau.
+
 ## [3.6.0] - 2026-08-31
 
 ### Neu
