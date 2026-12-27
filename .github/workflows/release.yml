@@ -41,3 +41,11 @@ jobs:
           $dateien = Get-ChildItem "dist/$env:V" -File | ForEach-Object FullName
           gh release create $env:GITHUB_REF_NAME @dateien --draft --verify-tag --title "OneClickRGB $env:V" --notes-file notizen.md
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Entwurf wieder herunterladen und pruefen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:GITHUB_REF_NAME --dir entwurf
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tests/pruefe_entwurf.ps1 -Ordner entwurf
