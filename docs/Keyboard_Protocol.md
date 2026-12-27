@@ -137,7 +137,7 @@ values**, and `KB_MODE_TABLE` is an unverified guess outside `0x06`.
 
 #### What is *not* evidence, despite being on disk
 
-* `edgemode_probe.txt` and `unlock_winkey.txt` in `%APPDATA%\OneClickRGB\docs`
+* `edgemode_probe.txt` and `unlock_winkey.txt` in `daten\docs`
   are artefacts of `tools\check_dryrun_flags.ps1` (the deliberate
   `--dry-run --edgemode=3 --edgemode-sweep` case, exit 2) and of a dry run. The
   mode and speed sweeps have **never run on hardware**; there is no measurement
@@ -184,7 +184,7 @@ what `--rendercheck` was built to decide, instead of another round of guessing.
 reports the full 10-byte read-back; `--edgemode-sweep[=sec]` walks `0x00..0x0A`
 with a hold time; `--edgespeed-sweep[=sec]` holds one mode and walks the speed
 byte `0..5` (`--edgespeed-mode=<n>` picks the mode, default `0x03`). Report:
-`%APPDATA%\OneClickRGB\docs\edgemode_probe.txt`. Both sweeps restore the payload
+`daten\docs\edgemode_probe.txt`. Both sweeps restore the payload
 they found before the first step. `tools\edge_probe_session.ps1` drives the whole
 sequence including the `--kbdump` before/after collateral check.
 
@@ -263,7 +263,7 @@ write is gone. Three reasons, each sufficient on its own:
 
 It survives as the explicit one-shot `--unlock-winkey`, which reads the region
 first, writes only those two bytes, reads back and reports both states to
-`%APPDATA%\OneClickRGB\docs\unlock_winkey.txt`. Note what this means for
+`daten\docs\unlock_winkey.txt`. Note what this means for
 verification: because P0 `+0x14/+0x15` already read `00 00`, a dump diff cannot
 distinguish "the write is gone" from "it wrote zeros over zeros". The removal is
 established by the source change; the dump only confirms no *new* collateral.
@@ -390,7 +390,7 @@ to `active_profile*0x40 + 0x1E`.
    `KB_MODE_TABLE` are unverified guesses. Tooling now exists:
    `--kbmode=<n>` writes one mode through the production path and reports the
    read-back, `--kbmode-sweep[=sec]` walks `0x00..0x14` with a hold time.
-   Report goes to `%APPDATA%\OneClickRGB\docs\kbmode_probe.txt`. Note that the
+   Report goes to `daten\docs\kbmode_probe.txt`. Note that the
    probe's "accepted" verdict only means the byte was stored — after the `+0x0A`
    fix (3.2) the remaining question is purely which modes the firmware renders.
 

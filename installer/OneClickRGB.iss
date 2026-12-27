@@ -20,7 +20,7 @@ AppPublisher={#MyAppName}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}/releases
-; Derselbe Ordner, in dem der Dienst sich selbst einrichtet (src\dienst\aufgabe.cpp).
+; Fester Ordner: unter "Programme" kann ihn kein normales Programm austauschen (src\ablage.h).
 ; Waere er waehlbar, laegen zwei Fassungen nebeneinander.
 DefaultDirName={autopf}\{#MyAppName}
 UsePreviousAppDir=no
@@ -86,6 +86,7 @@ begin
   Result := '';
   Alt := ExpandConstant('{app}\{#Dienst}');
   if FileExists(Alt) then
-    if not Exec(Alt, '--entfernen', '', SW_HIDE, ewWaitUntilTerminated, Rc) or (Rc <> 0) then
+    // 15: die Aufgabe gehoert einer Portable-Fassung in einem anderen Ordner und bleibt.
+    if not Exec(Alt, '--entfernen', '', SW_HIDE, ewWaitUntilTerminated, Rc) or ((Rc <> 0) and (Rc <> 15)) then
       Result := ExpandConstant('{cm:DienstLaeuft}');
 end;

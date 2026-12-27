@@ -525,12 +525,12 @@ struct JournalEntry {
     bool         wasEnabledBefore = true;
 };
 
-// Geschrieben wird es immer mit Adminrechten, deshalb liegt es im geschuetzten Ordner.
+// Geschrieben wird es immer mit Adminrechten, deshalb liegt es beim Dienst.
 inline std::wstring JournalPath() { return ablage::Daten() + L"\\power_state.json"; }
 
 // Bis 4.0.0 lag es unter %APPDATA%. Gelesen wird das alte, solange es kein neues gibt.
 inline std::wstring JournalQuelle() {
-    return ablage::Da(JournalPath()) ? JournalPath() : ablage::Bekannt(FOLDERID_RoamingAppData) + L"\\OneClickRGB\\power_state.json";
+    return ablage::Da(JournalPath()) ? JournalPath() : ablage::Frueher() + L"\\power_state.json";
 }
 
 inline std::wstring U82W(const std::string& u) {

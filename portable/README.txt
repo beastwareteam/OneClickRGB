@@ -16,20 +16,35 @@ EINRICHTEN
 ----------
 1. Alle Dateien zusammen in einen Ordner entpacken.
 2. OneClickRGB.exe starten, Farbe wählen, APPLY klicken.
-   Windows fragt einmal nach Administratorrechten: dabei wird der Dienst nach
-   "Programme\OneClickRGB" kopiert und startet künftig mit der Anmeldung.
+   Windows fragt einmal nach Administratorrechten. Danach startet der Dienst
+   bei jeder Anmeldung aus diesem Ordner.
 3. Nur für G.Skill-Arbeitsspeicher: PawnIO_setup.exe einmal ausführen und den
    Rechner neu starten.
 
 Ein älteres OneClickRGB vorher beenden. Sein Autostart über die
 Aufgabenplanung wird dabei abgeschaltet, nicht gelöscht.
 
+Alles bleibt in diesem Ordner. Einstellungen, Profile und Protokoll liegen in
+"daten". Vorhandene Einstellungen werden beim ersten Start übernommen.
+
+Der Dienst hat Administratorrechte. Andere Programme können diesen Ordner
+ändern; ein Schadprogramm könnte den Dienst austauschen. Wer das ausschließen
+will, nimmt den Installer.
+
+
+NEUE VERSION ODER ANDERER ORDNER
+--------------------------------
+Neue Version in einen neuen Ordner entpacken oder diesen Ordner verschieben,
+dann OneClickRGB.exe starten und APPLY klicken. Die Einstellungen ziehen mit.
+Sind Dateien in Benutzung: Fenster beenden und den Dienst wie unten entfernen.
+
 
 ENTFERNEN
 ---------
 In diesem Ordner eine Eingabeaufforderung als Administrator öffnen:
   OneClickRGBDienst.exe --entfernen
-Danach den Ordner löschen. Die Einstellungen des Fensters liegen in %APPDATA%\OneClickRGB.
+Danach den Ordner löschen. Einstellungen älterer Fassungen können noch in
+%APPDATA%\OneClickRGB liegen.
 
 
 GERÄTE

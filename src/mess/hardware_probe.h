@@ -630,7 +630,7 @@ static int RunHardwareProbe(bool /*interactive*/) {
     });
 
     // Output goes next to config.json and the profiles, i.e. into
-    // %APPDATA%\OneClickRGB\docs.
+    // daten\docs.
     //
     // Two earlier choices were wrong. A relative "docs" only worked when the
     // probe happened to be started from the repository root - SHCreateDirectoryEx
@@ -643,7 +643,7 @@ static int RunHardwareProbe(bool /*interactive*/) {
     //
     // Failures are reported rather than swallowed - the previous "if (jf)"
     // guard made the probe announce file names it had never written.
-    std::string docsDir  = WToU8(GetAppDataPath().c_str()) + "\\docs";
+    std::string docsDir  = WToU8(DatenOrdner().c_str()) + "\\docs";
     SHCreateDirectoryExA(NULL, docsDir.c_str(), NULL);
     std::string jsonPath = docsDir + "\\probe_results_" + root["probeTimestamp"].get<std::string>() + ".json";
     std::string mdPath   = docsDir + "\\Hardware_Capability_Report.md";

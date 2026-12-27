@@ -131,23 +131,15 @@ public:
 
     //--- Persistence ---
 
-    static std::wstring GetPath() {
-        wchar_t* ap = nullptr;
-        if (SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, NULL, &ap) != S_OK)
-            return L"oneclickrgb_config.json";
-        std::wstring p = std::wstring(ap) + L"\\OneClickRGB\\config.json";
-        CoTaskMemFree(ap);
-        return p;
-    }
-
-    // Der Dienst speichert im geschuetzten Ordner. Die Datei unter %APPDATA% stammt
-    // von einer aelteren Fassung und gilt nur, solange es dort noch keine gibt.
+    // Der Dienst speichert neben sich. Die Datei unter %APPDATA% stammt aus einer
+    // aelteren Fassung und gilt, solange es dort keine gibt.
+    static std::wstring Frueher() { return ablage::Frueher() + L"\\config.json"; }
     static std::wstring Quelle() {
         const std::wstring neu = ablage::Daten() + L"\\config.json";
-        return ablage::Da(neu) ? neu : GetPath();
+        return ablage::Da(neu) ? neu : Frueher();
     }
 
-    void Save(const std::wstring& path = GetPath()) const {
+    void Save(const std::wstring& path) const {
         // Ensure directory exists
         size_t sl = path.find_last_of(L"\\/");
         if (sl != std::wstring::npos)
@@ -229,7 +221,7 @@ public:
         MoveFileExW(neu.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
     }
 
-    void Load(const std::wstring& path = GetPath()) {
+    void Load(const std::wstring& path) {
         InitNames();  // ensure defaults before overwriting from disk
         InitZones();  // generic zone defaults (known colours)
 

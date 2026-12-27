@@ -5,17 +5,25 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 
 ## [4.0.1] - 2026-12-27
 
-### Sicherheit
-
-- Was mit Adminrechten geschrieben wird, liegt jetzt in `%ProgramFiles%\OneClickRGB\daten` statt unter `%APPDATA%`. Dort
-  hätte ein anderes Programm desselben Benutzers den Ordner umlenken und den Dienst an eine fremde Stelle schreiben
-  lassen können. Das betraf den Dienst und den Schritt „Anwenden“ im Energiemanager, und auch Version 3.6.0.
-- `PawnIOLib.dll` und `SmbusI801.bin` werden nur noch aus dem Programmordner geladen.
-
 ### Geändert
 
-- Der Dienst übernimmt die bisherigen Einstellungen beim ersten Start; die alte Datei bleibt unverändert liegen.
-- Beim Entfernen werden auch die Einstellungen des Dienstes gelöscht, beim Aktualisieren bleiben sie.
+- Die Portable-Fassung bleibt vollständig in ihrem Ordner. Der Dienst startet von dort und wird nicht mehr nach
+  „Programme“ kopiert; Einstellungen, Profile, Protokoll und Berichte liegen in `daten\` daneben.
+- Beim ersten Start werden vorhandene Einstellungen und Profile übernommen: aus dem Ordner, aus dem der Dienst bisher
+  startet, sonst aus `%APPDATA%\OneClickRGB`. Die alten Dateien bleiben liegen.
+- Wird der Ordner verschoben oder eine neue Fassung woanders entpackt, richtet das nächste APPLY den Dienst von dort ein.
+  Eine Dienst-Kopie, die 4.0.0 unter „Programme“ angelegt hat, wird dabei abgeräumt.
+- Installierte Fassung: Der Dienst speichert in `%ProgramFiles%\OneClickRGB\daten`, das Fenster weiter unter `%APPDATA%`.
+  Eine Portable-Fassung daneben lässt der Installer in Ruhe.
+
+### Sicherheit
+
+- `PawnIOLib.dll` und `SmbusI801.bin` werden nur noch aus dem Programmordner geladen.
+- Installierte Fassung: Was mit Adminrechten geschrieben wird, liegt nicht mehr unter `%APPDATA%`, wo ein anderes
+  Programm desselben Benutzers es hätte umlenken können.
+- Portable-Fassung: Der Dienst startet mit Adminrechten aus einem Ordner, den Programme des Benutzers ändern können. Ein
+  Schadprogramm könnte ihn dort austauschen und so Adminrechte bekommen. Wer das ausschließen will, nimmt den Installer
+  (`SECURITY.md`).
 
 ## [4.0.0] - 2026-12-27
 

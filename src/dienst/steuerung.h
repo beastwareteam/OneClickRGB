@@ -18,7 +18,7 @@ public:
         bool     trocken   = false;  // kein Write an Geraete
         bool     dateien   = true;   // Einstellungen lesen und speichern
         std::wstring ordner;         // dort liegen sie
-        std::wstring frueher = RGBConfig::GetPath();   // von hier einmal uebernommen
+        std::wstring frueher = RGBConfig::Frueher();   // von hier einmal uebernommen
         unsigned abstandMs = 250;    // Mindestabstand zweier Anwendungen
         size_t   zeilen    = 100;    // so viele Meldungen bleiben abrufbar
     };

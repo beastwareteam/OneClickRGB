@@ -3,7 +3,7 @@
  *
  * Alle Schalter, die Hardware untersuchen statt sie zu benutzen: auslesen,
  * Modi durchprobieren, Zonen bestimmen, Leuchttests. Kein Fenster, ein Schalter
- * je Lauf, Berichte unter %APPDATA%\OneClickRGB\docs. --dry-run laesst jeden
+ * je Lauf, Berichte unter daten\docs. --dry-run laesst jeden
  * Schreibvorgang aus.
  *
  * Rueckgabe: 0 gemessen, 2 Aufruf unbrauchbar, 3 eine andere Messung laeuft.
@@ -145,7 +145,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     }
 
     // --kbdump : read-only hex dump of the on-board config memory to
-    // %APPDATA%\OneClickRGB\docs\kbdump.txt. Pure reads - command 0x05 only, no
+    // daten\docs\kbdump.txt. Pure reads - command 0x05 only, no
     // 0x06 writes anywhere in this path.
     //
     //   --kbdump                     dump 0x000..0x3FF (unchanged default)
@@ -165,8 +165,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     // was, which is a finding rather than a guess.
     if (cli::Find(lpCmdLine, "--kbdump").present ||
         cli::Find(lpCmdLine, "--kbdump-range").present) {
-        const std::wstring dumpPath = GetAppDataPath() + L"\\docs\\kbdump.txt";
-        std::wstring dir = GetAppDataPath() + L"\\docs";
+        const std::wstring dumpPath = DatenOrdner() + L"\\docs\\kbdump.txt";
+        std::wstring dir = DatenOrdner() + L"\\docs";
         SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
 
         uint16_t dumpLo = 0x0000, dumpHi = 0x03FF;
@@ -278,7 +278,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     {
         const cli::Flag idFlag = cli::Find(lpCmdLine, "--keyidentify");
         if (idFlag.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\keyidentify.txt";
 
@@ -454,7 +454,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 char done[224];
                 snprintf(done, sizeof(done),
                          "[keyidentify] rc=%d ja=%d nein=%d - report: "
-                         "%%APPDATA%%\\OneClickRGB\\docs\\keyidentify.txt",
+                         "daten\\docs\\keyidentify.txt",
                          rc, confirmed, contradicted);
                 LogDebug(done);
             }
@@ -485,7 +485,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     {
         const cli::Flag patFlag = cli::Find(lpCmdLine, "--keypattern");
         if (patFlag.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\keypattern.txt";
             const std::wstring backupPath = dir + L"\\keycolor_backup.bin";
@@ -533,7 +533,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 }
                 if (saved.empty()) {
                     if (fp) fprintf(fp, "EVision GK650 per-key test pattern\n"
-                                        "ERROR: no backup at %%APPDATA%%\\OneClickRGB\\docs\\"
+                                        "ERROR: no backup at daten\\docs\\"
                                         "keycolor_backup.bin - nothing to restore, nothing written.\n");
                     if (fp) fclose(fp);
                     hid_exit();
@@ -632,7 +632,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                                     "or this region is not writable. That is a finding: note it in\n"
                                     "docs/Keyboard_Protocol.md section 5 item 5.\n", (unsigned)bad);
                     fprintf(fp, "backup of the previous %d bytes: "
-                                "%%APPDATA%%\\OneClickRGB\\docs\\keycolor_backup.bin\n"
+                                "daten\\docs\\keycolor_backup.bin\n"
                                 "Put it back with --keypattern=restore.\n", (int)table.size());
                     fprintf(fp, "\nThe pattern is stored. Whether it is RENDERED is the next\n"
                                 "question - walk the non-animating mode candidates with\n"
@@ -648,7 +648,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 char done[224];
                 snprintf(done, sizeof(done),
                          "[keypattern] %s rc=%d - report: "
-                         "%%APPDATA%%\\OneClickRGB\\docs\\keypattern.txt",
+                         "daten\\docs\\keypattern.txt",
                          restore ? "restore" : "apply", rc);
                 LogDebug(done);
             }
@@ -697,7 +697,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                     // root; everywhere else SHCreateDirectoryEx rejected it and
                     // the fopen failed, so the test silently produced no report
                     // even though the unlock write itself had gone through.
-                    std::wstring dir = GetAppDataPath() + L"\\docs";
+                    std::wstring dir = DatenOrdner() + L"\\docs";
                     SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
                     std::wstring rep = dir + L"\\kbtest_unlock.txt";
                     FILE* fp = _wfopen(rep.c_str(), L"w");
@@ -724,7 +724,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     //   --kbmode=<n>          write one mode (decimal or 0x-hex), verify, exit
     //   --kbmode-sweep[=sec]  walk 0x00..0x14, hold each <sec> (default 5)
     //
-    // Report: %APPDATA%\OneClickRGB\docs\kbmode_probe.txt
+    // Report: daten\docs\kbmode_probe.txt
     //
     // Flags are matched as whole tokens via cli::Find, not with strstr over the
     // command line. Two things that used to go wrong: anything merely starting
@@ -802,7 +802,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             // the full hold time each and fill the report with "READ FAILED"
             // rows. Nothing was attempted, so the report says exactly that.
             if (geraete.trockenlauf) {
-                std::wstring dir = GetAppDataPath() + L"\\docs";
+                std::wstring dir = DatenOrdner() + L"\\docs";
                 SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
                 FILE* fp = _wfopen((dir + L"\\kbmode_probe.txt").c_str(), L"w");
                 if (fp) {
@@ -817,7 +817,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             }
 
             if (!AcquireProbeLock())
-                return ProbeLockBusy(GetAppDataPath() + L"\\docs\\kbmode_probe.txt", "kbmode");
+                return ProbeLockBusy(DatenOrdner() + L"\\docs\\kbmode_probe.txt", "kbmode");
 
             LadeEinstellungen();
 
@@ -850,7 +850,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             // write succeeded.
             const bool willRestore = sweepArg.present && haveSnapshot;
 
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             FILE* fp = _wfopen((dir + L"\\kbmode_probe.txt").c_str(), L"w");
 
@@ -1046,7 +1046,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             {
                 char done[256];
                 snprintf(done, sizeof(done),
-                         "[kbmode] rc=%d - report: %%APPDATA%%\\OneClickRGB\\docs\\kbmode_probe.txt",
+                         "[kbmode] rc=%d - report: daten\\docs\\kbmode_probe.txt",
                          rc);
                 LogDebug(done);
             }
@@ -1069,7 +1069,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     //   --edgespeed-sweep[=sec]   hold one animated mode, walk speed 0..5
     //   --edgespeed-mode=<n>      which mode --edgespeed-sweep holds (default 0x03)
     //
-    // Report: %APPDATA%\OneClickRGB\docs\edgemode_probe.txt
+    // Report: daten\docs\edgemode_probe.txt
     //
     // Rule 2 stays intact: the only bytes written are the ten documented ones at
     // profile_base+0x1E, through SetEVisionEdge - the production path. Only the
@@ -1095,7 +1095,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 LogDebug("[edgeprobe] --ask needs motion|lit|perkey - nothing was written");
                 return 2;
             }
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\edgemode_probe.txt";
 
@@ -1380,7 +1380,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             {
                 char done[256];
                 snprintf(done, sizeof(done),
-                         "[edgeprobe] rc=%d - report: %%APPDATA%%\\OneClickRGB\\docs\\edgemode_probe.txt",
+                         "[edgeprobe] rc=%d - report: daten\\docs\\edgemode_probe.txt",
                          rc);
                 LogDebug(done);
             }
@@ -1426,7 +1426,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     {
         const cli::Flag rcFlag = cli::Find(lpCmdLine, "--rendercheck");
         if (rcFlag.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
 
             const bool wantEdge = rcFlag.hasValue && rcFlag.value == "edge";
@@ -1628,7 +1628,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 char done[256];
                 snprintf(done, sizeof(done),
                          "[rendercheck] target=%s rc=%d - report: "
-                         "%%APPDATA%%\\OneClickRGB\\docs\\rendercheck_%s.txt",
+                         "daten\\docs\\rendercheck_%s.txt",
                          targetName, rc, wantEdge ? "edge" : "kb");
                 LogDebug(done);
             }
@@ -1654,7 +1654,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     {
         const cli::Flag unlockArg = cli::Find(lpCmdLine, "--unlock-winkey");
         if (unlockArg.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\unlock_winkey.txt";
 
@@ -1781,7 +1781,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             // exe happened to be started from the repo root, and its result was
             // never checked - the very next fprintf dereferenced a possibly
             // NULL FILE*.
-            std::wstring diagDir = GetAppDataPath() + L"\\docs";
+            std::wstring diagDir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, diagDir.c_str(), NULL);
             std::wstring diagPath = diagDir + L"\\edge_diagnose.txt";
             FILE* diag = _wfopen(diagPath.c_str(), L"w");
@@ -1925,7 +1925,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
             {
                 char done[320];
                 snprintf(done, sizeof(done),
-                         "[EVision] edge-diagnose rc=%d - report: %%APPDATA%%\\OneClickRGB\\docs\\edge_diagnose.txt",
+                         "[EVision] edge-diagnose rc=%d - report: daten\\docs\\edge_diagnose.txt",
                          rc);
                 LogDebug(done);
             }
@@ -2039,7 +2039,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
     {
         const cli::Flag piFlag = cli::Find(lpCmdLine, "--powerinfo");
         if (piFlag.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\power_inventory.txt";
 
@@ -2096,7 +2096,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
         const cli::Flag apEp   = cli::Find(lpCmdLine, "--audio-endpoint");
 
         if (apRun.present || apSelf.present || apList.present) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = DatenOrdner() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring reportPath = dir + L"\\audio_probe.txt";
 

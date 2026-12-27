@@ -905,8 +905,8 @@ void SetAutoStart(bool enable) {
 //=============================================================================
 
 void SaveProfile(const std::wstring& name) {
-    std::wstring path = GetAppDataPath() + L"\\profiles\\" + name + L".rgb";
-    CreateDirectoryW((GetAppDataPath() + L"\\profiles").c_str(), NULL);
+    std::wstring path = ablage::Fenster() + L"\\profiles\\" + name + L".rgb";
+    SHCreateDirectoryExW(NULL, (ablage::Fenster() + L"\\profiles").c_str(), NULL);
 
     std::ofstream file(path);
     if (file.is_open()) {
@@ -934,7 +934,7 @@ void SaveProfile(const std::wstring& name) {
 }
 
 bool LoadProfile(const std::wstring& name) {
-    std::wstring path = GetAppDataPath() + L"\\profiles\\" + name + L".rgb";
+    std::wstring path = ablage::Fenster() + L"\\profiles\\" + name + L".rgb";
     std::ifstream file(path);
     if (!file.is_open()) {
         return false;
@@ -1018,7 +1018,7 @@ bool LoadProfile(const std::wstring& name) {
 
 void RefreshProfileList() {
     g_state.profiles.clear();
-    std::wstring searchPath = GetAppDataPath() + L"\\profiles\\*.rgb";
+    std::wstring searchPath = ablage::Fenster() + L"\\profiles\\*.rgb";
     WIN32_FIND_DATAW fd;
     HANDLE hFind = FindFirstFileW(searchPath.c_str(), &fd);
     if (hFind != INVALID_HANDLE_VALUE) {
@@ -1151,13 +1151,16 @@ static void HoleDienst(const char* andereFassung, bool jetzt) {
     gemeldet = false;
     const aufgabe::Ort ort = aufgabe::Echt();
     if (!jetzt) {
-        if (!andereFassung && aufgabe::Vorhanden(ort)) { aufgabe::Starte(ort); return; }
+        // Zeigt die Aufgabe in einen anderen Ordner, wurde dieser hier verschoben oder ist neu.
+        const std::wstring von = aufgabe::Ordner(ort);
+        const bool hier = von.empty() ? aufgabe::Vorhanden(ort) : ablage::Gleich(von, ablage::Eigener());
+        if (!andereFassung && hier) { aufgabe::Starte(ort); return; }
         if (!gefragt) PostMessageW(g_state.hWnd, WM_APP_EINRICHTEN, andereFassung != nullptr, 0);
         gefragt = true;
         return;
     }
 
-    const std::wstring exe = aufgabe::EigenerOrdner() + L"\\OneClickRGBDienst.exe";
+    const std::wstring exe = ablage::Eigener() + L"\\OneClickRGBDienst.exe";
     const std::wstring arg = L"--einrichten --fuer=" + aufgabe::EigeneSid();
     SHELLEXECUTEINFOW s = {sizeof(s)};
     s.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -1174,7 +1177,11 @@ static void HoleDienst(const char* andereFassung, bool jetzt) {
     DWORD rc = (DWORD)-1;
     if (WaitForSingleObject(s.hProcess, 120000) == WAIT_OBJECT_0) GetExitCodeProcess(s.hProcess, &rc);
     CloseHandle(s.hProcess);
-    if (rc == aufgabe::OK) { AppendStatus(L"Dienst eingerichtet."); return; }
+    if (rc == aufgabe::OK) {
+        if (IsAutoStartEnabled()) SetAutoStart(true);   // koennte noch einen frueheren Ordner nennen
+        AppendStatus(L"Dienst eingerichtet.");
+        return;
+    }
     wchar_t b[128];
     swprintf(b, 128, L"Dienst nicht eingerichtet (Fehler %lu, siehe docs\\Dienst_Schnittstelle.md).", rc);
     AppendStatus(b);
@@ -2611,8 +2618,6 @@ static std::wstring EnergieSchalten(bool zurueck) {
     return buf;
 }
 
-static std::wstring EnergieOrdner() { return aufgabe::Daten(g_state.dryRun ? aufgabe::Probe() : aufgabe::Echt()); }
-
 // Dasselbe Programm mit Adminrechten, nur fuer diesen einen Schritt. Es liest die
 // Auswahl aus fenster.json und legt sein Ergebnis als Text ab.
 static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
@@ -2637,7 +2642,7 @@ static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
     // Nur Rueckgabe 0 heisst, dass die Datei von diesem Lauf stammt.
     std::string text;
     if (warten == WAIT_OBJECT_0 && rc == 0) {
-        std::ifstream f(EnergieOrdner() + L"\\energie_ergebnis.txt", std::ios::binary);
+        std::ifstream f(ablage::Daten() + L"\\energie_ergebnis.txt", std::ios::binary);
         text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     }
     return text.empty() ? L"UNBEKANNT, ob etwas geschaltet wurde: Der Schritt mit Adminrechten hat nichts gemeldet." : Weit(text);
@@ -2647,7 +2652,7 @@ static std::wstring EnergieAusfuehren(HWND hWnd, bool zurueck) {
 static int EnergieAuftrag(const char* cmdline) {
     const cli::Flag fuer = cli::Find(cmdline, "--fuer");
     if (std::wstring(fuer.value.begin(), fuer.value.end()) != aufgabe::EigeneSid()) return 5;
-    const std::wstring ordner = EnergieOrdner();
+    const std::wstring ordner = ablage::Daten();
     SHCreateDirectoryExW(NULL, ordner.c_str(), NULL);
     SetCurrentDirectoryW(ordner.c_str());   // debug.log
     LoadAppSettings(true);
@@ -2817,7 +2822,7 @@ INT_PTR CALLBACK PowerMgrDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
         }
 
         if (id == ID_PWR_REPORT) {
-            std::wstring dir = GetAppDataPath() + L"\\docs";
+            std::wstring dir = ablage::Fenster() + L"\\docs";
             SHCreateDirectoryExW(NULL, dir.c_str(), NULL);
             const std::wstring path = dir + L"\\power_inventory.txt";
             FILE* fp = _wfopen(path.c_str(), L"w");
@@ -5322,7 +5327,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
 
     // Ein zweiter Start holt das vorhandene Fenster nach vorn, statt ein weiteres
     // zu oeffnen. Der Autostart (--minimized) laesst es, wo es ist.
-    if (!g_state.dryRun) SetCurrentDirectoryW(GetAppDataPath().c_str());   // debug.log: unter "Programme" darf niemand schreiben
+    if (!g_state.dryRun) {
+        aufgabe::Uebernimm(aufgabe::Echt());
+        SHCreateDirectoryExW(NULL, ablage::Fenster().c_str(), NULL);
+        SetCurrentDirectoryW(ablage::Fenster().c_str());   // debug.log
+    }
     const std::wstring platz = std::wstring(L"Local\\") + Fensterklasse();
     g_einzelplatz = CreateMutexW(NULL, FALSE, platz.c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

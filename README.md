@@ -93,10 +93,14 @@ Download `OneClickRGB_Setup_4.0.1.exe` from [Releases](https://github.com/beastw
 
 1. Download `OneClickRGB_v4.0.1_Portable.zip` from [Releases](https://github.com/beastwareteam/OneClickRGB/releases)
 2. Extract to any folder
-3. Start `OneClickRGB.exe`, pick a colour and click APPLY. Windows asks once for administrator rights and the service is set up in `Program Files\OneClickRGB`.
+3. Start `OneClickRGB.exe`, pick a colour and click APPLY. Windows asks once for administrator rights; from then on the service starts from this folder at logon.
 4. Only for G.Skill RAM: run `PawnIO_setup.exe` once
 
-To remove the service again, run `OneClickRGBDienst.exe --entfernen` from the extracted folder as administrator, then delete the folder.
+Everything stays in this folder: programs, settings and logs (`daten\`). To update, extract the new version over it or into a new folder and click APPLY; settings move along. If the files are in use, run the command below first.
+
+To remove the service, run `OneClickRGBDienst.exe --entfernen` from this folder as administrator, then delete the folder.
+
+The service has administrator rights, so choose a folder other programs have no business in. If you want Windows to protect it from being replaced, use the installer ([SECURITY.md](SECURITY.md)).
 
 Both downloads are listed with their checksums in `SHA256SUMS.txt`. They are not code-signed, so Windows SmartScreen may warn on the first start.
 
@@ -175,10 +179,18 @@ Switch between themes using the Theme button:
 
 ## Configuration
 
-The service keeps its settings where only administrators can write, `%ProgramFiles%\OneClickRGB\daten\`:
+Portable: everything is in `daten\` next to the programs.
 
 | File | Description |
 |------|-------------|
+| `config.json` | Lighting: colour, effects, devices, channels (written by the service) |
+| `fenster.json` | Window position, language, theme |
+| `profiles/*.rgb` | Saved color profiles |
+| `debug.log` | Log of window and service |
+
+Installed: the service keeps `config.json` in `%ProgramFiles%\OneClickRGB\daten\`, the window keeps the rest in `%APPDATA%\OneClickRGB\`.
+
+------|-------------|
 | `config.json` | Lighting: colour, effects, devices, channels |
 
 The window keeps its own in `%APPDATA%\OneClickRGB\`:

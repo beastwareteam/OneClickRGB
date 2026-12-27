@@ -26,7 +26,7 @@ function WarteKunde($kunde, $datei) {
 function Warte($datei) { for ($i = 0; $i -lt 100 -and -not (Test-Path $datei); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 100; if (Test-Path $datei) { [IO.File]::ReadAllText($datei) } else { 'keine Ausgabe' } }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$einst = Join-Path $env:APPDATA 'OneClickRGB\config.json'
+$einst = Join-Path (Split-Path -Parent $Exe) 'daten\config.json'
 $vorher = if (Test-Path $einst) { (Get-FileHash $einst).Hash }
 # Ein fremdes Programm war schneller und haelt den Namen, mit freien Plaetzen:
 # der Dienst darf sich nicht danebensetzen, sonst teilen sich beide die Kunden.

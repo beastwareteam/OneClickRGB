@@ -6,10 +6,7 @@
 
 namespace fensterdatei {
 
-inline std::wstring Pfad() {
-    const std::wstring p = RGBConfig::GetPath();
-    return p.substr(0, p.find_last_of(L"\\/") + 1) + L"fenster.json";
-}
+inline std::wstring Pfad() { return ablage::Fenster() + L"\\fenster.json"; }
 
 inline bool Speichere(const RGBConfig& c, const std::wstring& pfad = Pfad()) {
     const json j = {

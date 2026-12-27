@@ -115,7 +115,7 @@ All controls show descriptive tooltips on hover:
 
 ## Settings Storage
 
-Location: `%APPDATA%\OneClickRGB\`, except `config.json`, which lives in `%ProgramFiles%\OneClickRGB\daten\`
+Location: `daten\` next to the programs. Installed under Program Files, only the service writes there; the window uses `%APPDATA%\OneClickRGB\`
 
 | File | Format | Contents |
 |------|--------|----------|

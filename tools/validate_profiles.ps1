@@ -1,6 +1,6 @@
 <#
     validate_profiles.ps1 - Prueft die gespeicherten Profile in
-    %APPDATA%\OneClickRGB\profiles gegen das, was LoadProfile()
+    daten\profiles gegen das, was LoadProfile()
     in src/oneclick_rgb_complete.cpp tatsaechlich akzeptiert.
 
     Rein lesend. Aendert nichts.
@@ -20,7 +20,9 @@
     muss, etwas anderes enthaelt als das, was die App danach benutzt.
 #>
 
-$profileDir = Join-Path $env:APPDATA "OneClickRGB\profiles"
+param([string]$Daten = "$PSScriptRoot\..\ausgabe\daten")   # der Ordner daten neben dem Programm
+
+$profileDir = Join-Path $Daten "profiles"
 
 # Die 12 Schluessel, die LoadProfile() auswertet, mit ihren gueltigen Bereichen.
 # Bereiche stammen aus den TBM_SETRANGE-Aufrufen bzw. den Modus-Tabellen.
@@ -179,11 +181,11 @@ foreach ($f in $files) {
 # der Normalfall, sobald man nach dem Laden noch etwas verstellt hat. Sie ist
 # eine Information, kein Befund - und ein Pruefskript, das eine ueberholte
 # Behauptung durchsetzt, ist schlimmer als keines (Regel 1).
-$cfgPath = Join-Path $env:APPDATA "OneClickRGB\config.json"
+$cfgPath = Join-Path $Daten "fenster.json"
 if (Test-Path $cfgPath) {
     $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
     $last = $cfg.lastProfile
-    Write-Host "=== Abgleich config.json <-> lastProfile ===" -ForegroundColor Cyan
+    Write-Host "=== Abgleich fenster.json <-> lastProfile ===" -ForegroundColor Cyan
     Write-Host "    lastProfile = '$last'  (nur in der Combobox vorausgewaehlt, wird NICHT automatisch geladen)"
     $lastFile = Join-Path $profileDir "$last.rgb"
     if ($last -and (Test-Path $lastFile)) {

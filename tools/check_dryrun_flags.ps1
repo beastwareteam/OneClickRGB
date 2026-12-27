@@ -45,7 +45,7 @@ if (-not (Test-Path $Exe)) {
     exit 1
 }
 $Exe = (Resolve-Path $Exe).Path
-$docsDir = Join-Path $env:APPDATA "OneClickRGB\docs"
+$docsDir = Join-Path (Split-Path -Parent $Exe) "daten\docs"
 
 # LogDebug() schreibt "debug.log" relativ zum Arbeitsverzeichnis des Prozesses.
 # Jeder Testfall bekommt deshalb ein eigenes, leeres Arbeitsverzeichnis: dann

@@ -18,7 +18,7 @@ pushd "%AUS%"
 cl.exe /nologo /MP /EHsc /std:c++17 /Od /MD /W3 /utf-8 /DUNICODE /D_UNICODE /FI"%HIER%aufzeichnung\ebene.h" ^
   /I"%HIER%aufzeichnung" /I"%SRC%" /I"%WURZEL%\dependencies\hidapi" /I"%WURZEL%\dependencies" ^
   "%HIER%test_dienst.cpp" "%HIER%aufzeichnung\ebene.cpp" "%SRC%\dienst\steuerung.cpp" %KERN% /Fe"test_dienst.exe" ^
-  /link /SUBSYSTEM:CONSOLE shell32.lib ole32.lib user32.lib advapi32.lib > bau.log 2>&1
+  /link /SUBSYSTEM:CONSOLE shell32.lib ole32.lib oleaut32.lib user32.lib advapi32.lib > bau.log 2>&1
 if errorlevel 1 ( "%S32%\findstr.exe" /i "error" bau.log & popd & exit /b 2 )
 "%AUS%\test_dienst.exe"
 set RC=%ERRORLEVEL%

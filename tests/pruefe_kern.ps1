@@ -6,8 +6,8 @@
 #
 # 1. src\kern kennt weder Fenster noch den globalen Zustand der Oberflaeche.
 # 2. Ausserhalb spricht nur das Messwerkzeug (src\mess) selbst mit der Hardware.
-# 2b. Was mit Adminrechten laeuft, schreibt nicht unter %APPDATA% (src\ablage.h) und
-#    laedt nichts ohne Ordner: beides liesse sich von einem normalen Programm umlenken.
+# 2b. Dienst, Kern und Messwerkzeug bleiben im eigenen Ordner (src\ablage.h): sie nennen
+#    %APPDATA% nirgends selbst und laden nichts ohne vollen Pfad.
 # 3. Das fertige Fenster kann es gar nicht: keine hidapi, kein PawnIO, keine Adminrechte.
 [CmdletBinding()]
 param([string]$Wurzel = "", [string]$Ordner = "")
@@ -30,10 +30,10 @@ foreach ($f in Get-ChildItem $src -File -Recurse | Where-Object { $_.Extension -
     $fehler += "$($f.Name):$($t[0].LineNumber) spricht am Kern vorbei mit der Hardware"
 }
 
-foreach ($f in $kern + @(Get-ChildItem (Join-Path $src 'dienst') -File | Where-Object { $_.Extension -in '.h', '.cpp' })) {
-    foreach ($t in Select-String -LiteralPath $f.FullName -CaseSensitive -Pattern 'GetAppDataPath\(\)|CSIDL_APPDATA|RoamingAppData') {
-        if ($f.Name -eq 'protokoll.h' -or $t.Line -match 'HatAdminrechte\(\) \?') { continue }
-        $fehler += "$($f.Name):$($t.LineNumber) schreibt mit Adminrechten unter APPDATA: $($t.Line.Trim())"
+foreach ($f in $kern + @(Get-ChildItem (Join-Path $src 'dienst'), (Join-Path $src 'mess') -File | Where-Object { $_.Extension -in '.h', '.cpp' })) {
+    foreach ($t in Select-String -LiteralPath $f.FullName -CaseSensitive -Pattern 'ablage::Fenster\(\)|CSIDL_APPDATA|RoamingAppData') {
+        if ($t.Line -match 'HatAdminrechte\(\) \?') { continue }
+        $fehler += "$($f.Name):$($t.LineNumber) verlaesst den eigenen Ordner: $($t.Line.Trim())"
     }
 }
 foreach ($f in $kern + @(Get-ChildItem (Join-Path $src 'mess') -File | Where-Object { $_.Extension -in '.h', '.cpp' })) {

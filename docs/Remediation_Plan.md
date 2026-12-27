@@ -88,7 +88,7 @@ dereferenziert und per `fopen` relativ zum CWD geöffnet — auf
 `GetAppDataPath() + L"\\docs"` umstellen wie alle anderen Reports.
 
 **Umgesetzt.** Ein Write, aktives Profil, `+0x1E`. Der Report liegt jetzt unter
-`%APPDATA%\OneClickRGB\docs\edge_diagnose.txt` und wird vor dem ersten
+`daten\docs\edge_diagnose.txt` und wird vor dem ersten
 `fprintf` geprüft; lässt er sich nicht öffnen, bricht der Zweig mit `rc=1` ab.
 Drei Entscheidungen dabei:
 
@@ -346,7 +346,7 @@ Der Live-Dump zeigt in **P1 und P2** noch `04 02 00 04 02 00 04 00 04 02` bei
 Profilwechsel kann die Win-Sperre also zurückkehren.
 
 → Opt-in-Kommando: Bereich dumpen → nullen → zurücklesen → Vorher/Nachher-Report
-nach `%APPDATA%\OneClickRGB\docs\kbclean_<p>.txt`. **Niemals automatisch beim
+nach `daten\docs\kbclean_<p>.txt`. **Niemals automatisch beim
 Apply** — die Feldsemantik ist unbekannt (Regel 2).
 
 ---

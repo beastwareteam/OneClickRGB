@@ -30,7 +30,7 @@
       5. Ursprungsfarbe zurueckschreiben -> Dump danach
       6. Kollateral-Gegenprobe vorher/nachher (Regel 2)
 
-    Alles landet in %APPDATA%\OneClickRGB\docs\sessions\keycolor_<stamp>\.
+    Alles landet in ausgabe\daten\docs\sessions\keycolor_<stamp>\.
 
     Aufruf:
         .\tools\keycolor_map_session.ps1
@@ -62,7 +62,7 @@ if (-not (Test-Path $Exe)) {
 }
 $Exe = (Resolve-Path $Exe).Path
 $diffTool = Join-Path $scriptDir "kbdump_diff.ps1"
-$docsDir  = Join-Path $env:APPDATA "OneClickRGB\docs"
+$docsDir  = Join-Path (Split-Path -Parent $Exe) "daten\docs"
 
 if ($ColorA -eq $ColorB) {
     Write-Host "Farbe A und B sind gleich - der Diff waere per Konstruktion leer." -ForegroundColor Red

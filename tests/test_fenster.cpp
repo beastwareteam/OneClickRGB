@@ -102,7 +102,28 @@ static void Datei() {
         CHECK(!fensterdatei::Lade(c, p)); CHECK(c.windowX == 5);
     }
     DeleteFileW(p.c_str());
-    CHECK(fensterdatei::Pfad().size() > 12 && fensterdatei::Pfad() != RGBConfig::GetPath());
+    // Ausserhalb von "Programme" liegt alles im eigenen Ordner.
+    CHECK(!ablage::Installiert()); CHECK(fensterdatei::Pfad() == ablage::Eigener() + L"\\daten\\fenster.json");
+}
+
+static void Ablage() {
+    CHECK(ablage::Unter(L"C:\\Program Files\\OneClickRGB", L"C:\\Program Files")); CHECK(ablage::Unter(L"c:\\program files", L"C:\\Program Files"));
+    CHECK(!ablage::Unter(L"C:\\Program Files Alt\\x", L"C:\\Program Files")); CHECK(!ablage::Unter(L"D:\\x", L"C:\\Program Files")); CHECK(!ablage::Unter(L"C:\\x", L""));
+
+    // Uebernehmen fuellt nur auf und laesst das Original stehen.
+    const std::wstring a = L"von.test", b = L"nach.test";
+    const auto lege = [](const std::wstring& p, const char* t) { std::ofstream f(p); f << t; };
+    const auto lies = [](const std::wstring& p) { std::ifstream f(p); std::string s; std::getline(f, s); return s; };
+    CreateDirectoryW(a.c_str(), nullptr); CreateDirectoryW((a + L"\\profiles").c_str(), nullptr); CreateDirectoryW(b.c_str(), nullptr);
+    lege(a + L"\\config.json", "alt"); lege(a + L"\\fenster.json", "alt"); lege(a + L"\\profiles\\x.rgb", "p"); lege(a + L"\\debug.log", "l");
+    lege(b + L"\\config.json", "neu");
+    ablage::Uebernimm(a, b);
+    CHECK(lies(b + L"\\config.json") == "neu"); CHECK(lies(b + L"\\fenster.json") == "alt"); CHECK(lies(b + L"\\profiles\\x.rgb") == "p");
+    CHECK(!ablage::Da(b + L"\\debug.log")); CHECK(lies(a + L"\\fenster.json") == "alt");
+    for (const auto& o : {a, b}) {
+        for (const wchar_t* n : {L"\\config.json", L"\\fenster.json", L"\\debug.log", L"\\profiles\\x.rgb"}) DeleteFileW((o + n).c_str());
+        RemoveDirectoryW((o + L"\\profiles").c_str()); RemoveDirectoryW(o.c_str());
+    }
 }
 
 static void Aufgabe() {
@@ -118,7 +139,7 @@ static void Aufgabe() {
                              L"S-1-5-21-1-2-3", L"S-1-5-21-0x1-2-3-1001", L"S-1-5-21-1-2-3-1001 "})
         CHECK(!aufgabe::GueltigeSid(s));
     CHECK(aufgabe::Probe().probe && !aufgabe::Echt().probe);
-    CHECK(aufgabe::Probe().name != aufgabe::Echt().name && aufgabe::Probe().ordner != aufgabe::Echt().ordner && aufgabe::Probe().pipe != aufgabe::Echt().pipe);
+    CHECK(aufgabe::Probe().name != aufgabe::Echt().name && aufgabe::Probe().pipe != aufgabe::Echt().pipe);
 }
 
 static bool Weg(const json& r) { return r["ok"] == false && r["fehler"] == "nicht_erreichbar"; }
@@ -167,7 +188,7 @@ static void Kunde() {
 }
 
 int main() {
-    Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde();
+    Ablage(); Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde();
     printf(g_rot ? "FEHLER  Fensterteile: %d Pruefungen, %d falsch\n" : "OK      Fensterteile: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;
 }

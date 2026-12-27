@@ -33,8 +33,8 @@ Datei-Basis: `src/oneclick_rgb_complete.cpp`
 - Hintergrundthread: ResumeWatcher (`PostMessage(WM_USER + 100)`)
 
 ### Senken
-- Persistenzdatei `%APPDATA%\\OneClickRGB\\config.json`
-- Profil-Dateien `%APPDATA%\\OneClickRGB\\profiles\\*.rgb`
+- Persistenzdatei `daten\\config.json`
+- Profil-Dateien `daten\\profiles\\*.rgb`
 - HID/SMBus-Geräte
 - Status-Log-Editfeld im Hauptfenster
 

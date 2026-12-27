@@ -8,7 +8,6 @@ $ErrorActionPreference = 'Stop'
 $wurzel = Split-Path -Parent $PSScriptRoot
 if (-not $Ordner) { $Ordner = Join-Path $wurzel 'ausgabe' }
 $Ordner = (Resolve-Path $Ordner).Path
-$fenster = Join-Path $Ordner 'OneClickRGB.exe'; $dienst = Join-Path $Ordner 'OneClickRGBDienst.exe'
 $ruf = Join-Path $wurzel 'tools\dienst_ruf.ps1'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Write-Host 'FEHLER  Fenster: UEBERSPRUNGEN, dafuer braucht es eine Konsole mit Adminrechten'; exit 1 }
@@ -41,6 +40,8 @@ function StarteDienst { Start-Process $dienst '--dry-run' -WorkingDirectory $ort
 
 $ort = Join-Path ([IO.Path]::GetTempPath()) ('ocrgb_fenster_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $ort | Out-Null
+$fenster = "$ort\OneClickRGB.exe"; $dienst = "$ort\OneClickRGBDienst.exe"
+foreach ($x in 'OneClickRGB.exe', 'OneClickRGBDienst.exe', 'hidapi.dll') { Copy-Item (Join-Path $Ordner $x) $ort }
 $daten = Join-Path $env:APPDATA 'OneClickRGB'
 function Spur { ('config.json', 'fenster.json' | ForEach-Object { $p = Join-Path $daten $_; if (Test-Path $p) { (Get-FileHash $p).Hash } else { 'fehlt' } }) + "$((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).OneClickRGB)" -join '|' }
 $vorher = Spur; $vorn = [F]::GetForegroundWindow()
@@ -100,7 +101,7 @@ try {
     Pruefe 'das Licht bleibt dabei, wie es ist' ((Stand).farbe -eq '#FF0000' -and -not (Stand).aus)
 
     # Der Schritt mit Adminrechten: nur fuer dasselbe Konto, im Probelauf ohne Wirkung.
-    $probe = Join-Path ([IO.Path]::GetTempPath()) 'OneClickRGB_Dienst_Probe'; $e = "$probe\daten\energie_ergebnis.txt"
+    $e = "$ort\daten\energie_ergebnis.txt"
     $z = Start-Process $fenster '--dry-run --energie-anwenden --fuer=S-1-5-21-1-2-3-4' -WorkingDirectory $ort -PassThru -Wait
     Pruefe 'Energieschritt fuer ein anderes Konto wird abgelehnt' ($z.ExitCode -eq 5 -and -not (Test-Path $e))
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -115,7 +116,6 @@ try {
     if (-not $d.HasExited) { $d.Kill() }
     Start-Sleep -Milliseconds 300
     Remove-Item $ort -Recurse -Force -ErrorAction SilentlyContinue
-    if ($probe) { Remove-Item $probe -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Write-Host ("{0} Fenster: {1} Pruefungen, {2} falsch" -f $(if ($rot) { 'FEHLER ' } else { 'OK     ' }), $n, $rot)
 exit [int]($rot -gt 0)

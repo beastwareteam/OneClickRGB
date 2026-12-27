@@ -70,7 +70,10 @@ OneClickRGB directly communicates with USB devices. This requires:
 ### 2. User Permissions
 - The window runs without administrator rights
 - The service accepts requests only from the same computer (local pipe) and checks every field
-- The service runs from `Program Files`, where programs without administrator rights cannot replace it
+- Installed: the service runs from `Program Files`, where programs without administrator rights cannot replace it
+- Portable: the service starts with administrator rights from the folder you extracted. Programs running under your
+  account can change that folder, so malware could replace the service and gain administrator rights at the next logon.
+  This is the price of keeping everything in one folder; use the installer if you do not want it
 
 ### 3. Module Loading
 The service loads the PawnIO modules from its own folder. Only use the modules shipped with a release.

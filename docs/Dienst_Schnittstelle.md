@@ -88,12 +88,14 @@ Das Fenster richtet den Dienst beim ersten APPLY ein; Windows fragt dabei einmal
 Konsole mit Adminrechten:
 
     OneClickRGBDienst.exe --einrichten [--fuer=<SID>]
-    OneClickRGBDienst.exe --entfernen
+    OneClickRGBDienst.exe --entfernen [--auch-daten]
 
-`--einrichten` kopiert den Dienst nach `%ProgramFiles%\OneClickRGB`, legt die Aufgabe „OneClickRGB Dienst“ an (startet bei
-der Anmeldung mit Adminrechten) und startet sie. Eine Aufgabe „OneClickRGB Autostart“ älterer Fassungen wird angehalten,
-nicht gelöscht; `--entfernen` schaltet sie wieder ein. `--fuer` nennt das Konto, wenn die Adminrechte von einem anderen
-kommen. Mit `--dry-run` geschieht dasselbe unter eigenem Namen und in einem Ordner unter `%TEMP%`.
+`--einrichten` legt die Aufgabe „OneClickRGB Dienst“ an und startet sie. Sie startet den Dienst bei der Anmeldung mit
+Adminrechten, und zwar aus dem Ordner, in dem er liegt; kopiert wird nichts. Zeigte sie auf einen anderen Ordner, wird
+der Dienst dort beendet und sein Lichtstand übernommen. Eine Aufgabe „OneClickRGB Autostart“ älterer Fassungen wird
+angehalten, nicht gelöscht; `--entfernen` schaltet sie wieder ein. `--auch-daten` löscht die Einstellungen des Dienstes.
+`--fuer` nennt das Konto, wenn die Adminrechte von einem anderen kommen. Mit `--dry-run` geschieht dasselbe unter
+eigenem Namen.
 
 | Rückgabe | Bedeutung |
 |---|---|
@@ -102,10 +104,10 @@ kommen. Mit `--dry-run` geschieht dasselbe unter eigenem Namen und in einem Ordn
 | 3 | ein Dienst oder eine Messung läuft schon |
 | 4 | ein älteres OneClickRGB läuft und würde dazwischenschreiben |
 | 10 | kein gültiges Benutzerkonto |
-| 11 | Kopieren gescheitert |
 | 12 | die Aufgabe ließ sich nicht anlegen oder löschen |
 | 13 | der laufende Dienst beendet sich nicht |
 | 14 | keine Adminrechte |
+| 15 | die Aufgabe gehört einem anderen Ordner und bleibt |
 
 ## Was der Dienst bewusst nicht kann
 

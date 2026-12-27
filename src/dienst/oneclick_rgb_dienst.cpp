@@ -7,11 +7,10 @@
  *   --dry-run   nichts geht an Geraete, nichts wird gespeichert; eigene Pipe
  *               "OneClickRGB_Probe", damit er neben einem echten Dienst laeuft
  *
- *   --einrichten [--fuer=<SID>]   kopiert sich nach "Programme", legt die geplante
- *               Aufgabe an und startet sie; --entfernen macht das rueckgaengig.
- *               Beides braucht Adminrechte. Aus dem Zielordner gerufen, raeumt der
- *               Installer die Dateien; --auch-daten nimmt die Einstellungen mit. Mit --dry-run unter eigenem Namen
- *               und in einem Probeordner
+*   --einrichten [--fuer=<SID>]   legt die geplante Aufgabe an, die ihn aus diesem
+ *               Ordner startet, und startet sie; --entfernen macht das rueckgaengig,
+ *               --auch-daten loescht dabei die Einstellungen des Dienstes. Beides
+ *               braucht Adminrechte. Mit --dry-run unter eigenem Namen
  *
  * Rueckgabe: 0 beendet, 1 Pipe nicht moeglich, 3 Dienst oder Messung laeuft
  * schon, 4 ein aelteres OneClickRGB laeuft und wuerde dazwischenschreiben;
@@ -82,9 +81,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
         const cli::Flag fuer = cli::Find(lpCmdLine, "--fuer");
         return aufgabe::Richte(ort, fuer.hasValue ? std::wstring(fuer.value.begin(), fuer.value.end()) : aufgabe::EigeneSid());
     }
-    // Ein Benutzer ohne Adminrechte darf unter "Programme" nichts schreiben. Sein Dienst
-    // laeuft dann aber auch ohne, und der eigene Ordner ist ungefaehrlich.
-    const std::wstring daten = aufgabe::HatAdminrechte() ? ablage::Daten() : GetAppDataPath();
+    // Ein Benutzer ohne Adminrechte darf unter "Programme" nichts schreiben.
+    const std::wstring daten = aufgabe::HatAdminrechte() ? ablage::Daten() : ablage::Fenster();
     if (!trocken) {
         // Als Aufgabe gestartet waere das Arbeitsverzeichnis System32.
         SHCreateDirectoryExW(nullptr, daten.c_str(), nullptr);

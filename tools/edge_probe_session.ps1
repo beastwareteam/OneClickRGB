@@ -17,7 +17,7 @@
          nicht "beim naechsten Mal" gemacht wird.
 
     Alle Dateien landen gesammelt in einem Sitzungsordner unter
-    %APPDATA%\OneClickRGB\docs\sessions\, damit eine Messung spaeter noch
+    ausgabe\daten\docs\sessions\, damit eine Messung spaeter noch
     zuordenbar ist.
 
     Aufruf:
@@ -49,7 +49,7 @@ if (-not (Test-Path $Exe)) {
 }
 $Exe = (Resolve-Path $Exe).Path
 $diffTool = Join-Path $scriptDir "kbdump_diff.ps1"
-$docsDir  = Join-Path $env:APPDATA "OneClickRGB\docs"
+$docsDir  = Join-Path (Split-Path -Parent $Exe) "daten\docs"
 
 # Eine laufende Instanz wendet bei jeder Aenderung Einstellungen an und wuerde
 # mitten in die Messung schreiben.

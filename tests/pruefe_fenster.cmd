@@ -16,7 +16,7 @@ if defined AUFZ_SRC set SRC=%AUFZ_SRC%
 pushd "%AUS%"
 cl.exe /nologo /MP /EHsc /std:c++17 /Od /MD /W3 /utf-8 /DUNICODE /D_UNICODE /I"%SRC%" /I"%WURZEL%\dependencies\hidapi" /I"%WURZEL%\dependencies" ^
   "%HIER%test_fenster.cpp" "%SRC%\dienst\kunde.cpp" "%SRC%\dienst\pipe.cpp" "%SRC%\dienst\aufgabe.cpp" /Fe"test_fenster.exe" ^
-  /link /SUBSYSTEM:CONSOLE shell32.lib ole32.lib user32.lib advapi32.lib > bau.log 2>&1
+  /link /SUBSYSTEM:CONSOLE shell32.lib ole32.lib oleaut32.lib user32.lib advapi32.lib > bau.log 2>&1
 if errorlevel 1 ( "%S32%\findstr.exe" /i "error" bau.log & popd & exit /b 2 )
 "%AUS%\test_fenster.exe"
 set RC=%ERRORLEVEL%

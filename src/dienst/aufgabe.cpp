@@ -7,14 +7,15 @@
 #include <fstream>
 #include <iterator>
 #include <shlobj.h>
+#include <taskschd.h>
 #include <tlhelp32.h>
 #include <vector>
+#include <wrl/client.h>
 
 namespace aufgabe {
 namespace {
 
 const wchar_t* const kDienst = L"OneClickRGBDienst.exe";
-const wchar_t* const kDateien[] = { kDienst, L"hidapi.dll", L"PawnIOLib.dll" };
 // Die Aufgabe aelterer Fassungen startet das alte Programm. Sie wird angehalten,
 // nicht geloescht: wer zurueck will, bekommt sie mit --entfernen wieder.
 const wchar_t* const kAlteAufgabe = L"OneClickRGB Autostart";
@@ -55,16 +56,9 @@ bool Schreibe(const std::wstring& pfad, const std::wstring& text) {
     return ok;
 }
 
-std::wstring Lang(const std::wstring& pfad) {
-    wchar_t p[1024];
-    const DWORD n = GetLongPathNameW(pfad.c_str(), p, 1024);
-    return n && n < 1024 ? std::wstring(p, n) : pfad;
-}
-
-// Laeuft der Dienst aus diesem Ordner? Die Pipe allein sagt es nicht: ein gerade
+// Laeuft der Dienst aus einem dieser Ordner? Die Pipe allein sagt es nicht: ein gerade
 // gestarteter Dienst antwortet noch nicht, ein gehender antwortet nicht mehr.
-bool Laeuft(const Ort& o) {
-    const std::wstring soll = Lang(o.ordner + L"\\" + kDienst);
+bool Laeuft(const std::vector<std::wstring>& ordner) {
     HANDLE l = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (l == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W e = {sizeof(e)};
@@ -75,7 +69,8 @@ bool Laeuft(const Ort& o) {
         if (!h) continue;
         wchar_t p[1024];
         DWORD n = 1024;
-        da = QueryFullProcessImageNameW(h, 0, p, &n) && _wcsicmp(Lang(p).c_str(), soll.c_str()) == 0;
+        if (QueryFullProcessImageNameW(h, 0, p, &n))
+            for (const auto& o : ordner) da = da || ablage::Gleich(p, o + L"\\" + kDienst);
         CloseHandle(h);
     }
     CloseHandle(l);
@@ -83,60 +78,60 @@ bool Laeuft(const Ort& o) {
 }
 
 // Bittet einen laufenden Dienst zu gehen und wartet, bis er weg ist.
-bool Beende(const Ort& o) {
+bool Beende(const Ort& o, const std::vector<std::wstring>& ordner) {
     const ULONGLONG bis = GetTickCount64() + 20000;
     do {
         DienstKunde k(o.pipe);
         const auto r = k.Frage({ {"befehl", "beenden"} }, 5000);
-        if (r.value("fehler", "") == "nicht_erreichbar" && !Laeuft(o)) return true;
+        if (r.value("fehler", "") == "nicht_erreichbar" && !Laeuft(ordner)) return true;
         Sleep(100);
     } while (GetTickCount64() < bis);
     return false;
 }
 
-bool Kopiere(const std::wstring& von, const std::wstring& nach) {
-    // Ein gerade beendeter Dienst haelt seine Datei noch einen Augenblick fest.
-    for (int i = 0; i < 20; i++) {
-        if (CopyFileW(von.c_str(), nach.c_str(), FALSE)) return true;
-        if (GetLastError() != ERROR_SHARING_VIOLATION && GetLastError() != ERROR_ACCESS_DENIED) return false;
-        Sleep(250);
-    }
-    return false;
+// 4.0.0 legte den Dienst als Kopie unter "Programme" ab. Liegt dort kein Fenster
+// daneben, hat ihn kein Installer gebracht.
+bool IstAlteKopie(const std::wstring& ordner) {
+    return !ordner.empty() && ablage::Gleich(ordner, ablage::Programm()) && !ablage::Da(ordner + L"\\OneClickRGB.exe");
 }
 
-std::vector<std::wstring> Module(const std::wstring& ordner) {
-    std::vector<std::wstring> l;
+// Nur, was 4.0.0 dorthin gelegt hat. Fremdes bleibt, und mit ihm der Ordner.
+void RaeumeAlteKopie(const std::wstring& ordner) {
+    std::vector<std::wstring> weg = { kDienst, L"hidapi.dll", L"PawnIOLib.dll" };
     WIN32_FIND_DATAW d;
     HANDLE h = FindFirstFileW((ordner + L"\\modules\\*.bin").c_str(), &d);
-    if (h == INVALID_HANDLE_VALUE) return l;
-    do l.push_back(std::wstring(L"modules\\") + d.cFileName); while (FindNextFileW(h, &d));
-    FindClose(h);
-    return l;
+    if (h != INVALID_HANDLE_VALUE) {
+        do weg.push_back(std::wstring(L"modules\\") + d.cFileName); while (FindNextFileW(h, &d));
+        FindClose(h);
+    }
+    // Ein gerade beendeter Dienst haelt seine Datei noch einen Augenblick fest.
+    for (const auto& n : weg)
+        for (int i = 0; i < 20 && !DeleteFileW((ordner + L"\\" + n).c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND; i++) Sleep(100);
+    RemoveDirectoryW((ordner + L"\\modules").c_str());
+    RemoveDirectoryW(ordner.c_str());
 }
 
-// Einstellungen und Protokoll. Das Journal des Energiemanagers bleibt, solange
-// darin ein abgeschaltetes Geraet steht: es ist der einzige Rueckweg.
-void LoescheDaten(const Ort& o) {
-    const std::wstring d = Daten(o) + L"\\";
-    std::ifstream f(d + L"power_state.json");
-    const std::string journal((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    f.close();
-    if (journal.find("instanceId") == std::string::npos) DeleteFileW((d + L"power_state.json").c_str());
+// Steht im Journal des Energiemanagers ein abgeschaltetes Geraet? Dann ist es der
+// einzige Rueckweg.
+bool JournalVoll(const std::wstring& daten) {
+    std::ifstream f(daten + L"\\power_state.json");
+    const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return s.find("instanceId") != std::string::npos;
+}
+
+// Einstellungen und Protokoll des Dienstes; ein volles Journal bleibt.
+void LoescheDaten() {
+    const std::wstring d = ablage::Daten();
+    if (!JournalVoll(d)) DeleteFileW((d + L"\\power_state.json").c_str());
     for (const wchar_t* n : { L"config.json", L"config.json.neu", L"asus_hw_config.bin", L"debug.log", L"energie_ergebnis.txt" })
-        DeleteFileW((d + n).c_str());
-    RemoveDirectoryW(Daten(o).c_str());
+        DeleteFileW((d + L"\\" + n).c_str());
+    RemoveDirectoryW(d.c_str());
 }
 
 } // namespace
 
-std::wstring Daten(const Ort& o) { return o.ordner + L"\\daten"; }
-
-Ort Echt()  { return { L"OneClickRGB Dienst", ablage::Programm(), L"", L"OneClickRGB", false }; }
-Ort Probe() {
-    wchar_t t[MAX_PATH] = L"";
-    GetTempPathW(MAX_PATH, t);
-    return { L"OneClickRGB Dienst Probe", std::wstring(t) + L"OneClickRGB_Dienst_Probe", L"--dry-run", L"OneClickRGB_Probe", true };
-}
+Ort Echt()  { return { L"OneClickRGB Dienst", L"", L"OneClickRGB", false }; }
+Ort Probe() { return { L"OneClickRGB Dienst Probe", L"--dry-run", L"OneClickRGB_Probe", true }; }
 
 std::wstring EigeneSid() {
     std::wstring sid;
@@ -175,13 +170,6 @@ bool HatAdminrechte() {
     return ok;
 }
 
-std::wstring EigenerOrdner() {
-    wchar_t p[MAX_PATH] = L"";
-    const DWORD n = GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p, n);
-    return s.substr(0, s.find_last_of(L'\\'));
-}
-
 std::wstring Xml(const std::wstring& exe, const std::wstring& argumente, const std::wstring& sid) {
     const std::wstring ordner = exe.substr(0, exe.find_last_of(L'\\')), wer = Sicher(sid);
     return L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n"
@@ -209,29 +197,61 @@ std::wstring Xml(const std::wstring& exe, const std::wstring& argumente, const s
 bool Vorhanden(const Ort& o) { return Schtasks(L"/Query /TN \"" + o.name + L"\"") == 0; }
 bool Starte(const Ort& o)    { return Schtasks(L"/Run /TN \"" + o.name + L"\"") == 0; }
 
+// Lesen darf das auch ein Programm ohne Adminrechte (gemessen 2026-12-27).
+std::wstring Ordner(const Ort& o) {
+    using Microsoft::WRL::ComPtr;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::wstring s;
+    {
+        ComPtr<ITaskService> dienst; ComPtr<ITaskFolder> wurzel; ComPtr<IRegisteredTask> t; ComPtr<ITaskDefinition> d;
+        ComPtr<IActionCollection> l; ComPtr<IAction> a; ComPtr<IExecAction> e;
+        VARIANT leer; VariantInit(&leer);
+        BSTR oben = SysAllocString(L"\\"), name = SysAllocString(o.name.c_str()), pfad = nullptr;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dienst))) &&
+            SUCCEEDED(dienst->Connect(leer, leer, leer, leer)) && SUCCEEDED(dienst->GetFolder(oben, &wurzel)) &&
+            SUCCEEDED(wurzel->GetTask(name, &t)) && SUCCEEDED(t->get_Definition(&d)) && SUCCEEDED(d->get_Actions(&l)) &&
+            SUCCEEDED(l->get_Item(1, &a)) && SUCCEEDED(a.As(&e)) && SUCCEEDED(e->get_Path(&pfad)) && pfad)
+            s = pfad;
+        SysFreeString(pfad); SysFreeString(name); SysFreeString(oben);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    const size_t n = s.find_last_of(L'\\');
+    return n == std::wstring::npos ? L"" : s.substr(0, n);
+}
+
+void Uebernimm(const Ort& o) {
+    const std::wstring hier = ablage::Daten();
+    if (ablage::Installiert() || ablage::Da(hier + L"\\config.json") || ablage::Da(hier + L"\\fenster.json")) return;
+    // Zuerst der Ordner, aus dem der Dienst bisher startet. Fenster und Profile einer
+    // installierten Fassung liegen nicht dort, sondern am alten Platz.
+    const std::wstring bisher = Ordner(o);
+    if (!bisher.empty() && !ablage::Gleich(bisher, ablage::Eigener())) ablage::Uebernimm(bisher + L"\\daten", hier);
+    if (!ablage::Da(hier + L"\\fenster.json")) ablage::Uebernimm(ablage::Frueher(), hier);
+}
+
 int Richte(const Ort& o, const std::wstring& sid) {
     if (!HatAdminrechte()) return KEINE_RECHTE;
     if (!GueltigeSid(sid)) return KEIN_BENUTZER;
-    if (!Beende(o)) return LAEUFT_NOCH;
+    const std::wstring hier = ablage::Eigener(), bisher = Ordner(o);
+    if (!Beende(o, { hier, bisher })) return LAEUFT_NOCH;
 
-    const std::wstring von = EigenerOrdner();
-    // Hat ein Installer schon alles an Ort und Stelle gelegt, bleibt nur die Aufgabe.
-    if (_wcsicmp(von.c_str(), o.ordner.c_str()) != 0) {
-        SHCreateDirectoryExW(nullptr, (o.ordner + L"\\modules").c_str(), nullptr);
-        for (const wchar_t* d : kDateien)
-            if (!Kopiere(von + L"\\" + d, o.ordner + L"\\" + d)) return KOPIEREN;
-        for (const auto& d : Module(von))
-            if (!Kopiere(von + L"\\" + d, o.ordner + L"\\" + d)) return KOPIEREN;
+    if (!ablage::Installiert()) {
+        Uebernimm(o);
+        if (!bisher.empty() && !ablage::Gleich(bisher, hier)) {
+            // Der bisherige Dienst lief bis eben: sein Lichtstand ist der juengste.
+            const std::wstring alt = bisher + L"\\daten", neu = ablage::Daten();
+            CopyFileW((alt + L"\\config.json").c_str(), (neu + L"\\config.json").c_str(), FALSE);
+            if (!JournalVoll(neu)) CopyFileW((alt + L"\\power_state.json").c_str(), (neu + L"\\power_state.json").c_str(), FALSE);
+        }
     }
 
-    // Die Beschreibung liegt im geschuetzten Zielordner und nicht in %TEMP%: dort
-    // koennte sie ein fremdes Programm austauschen, bevor schtasks sie liest.
-    const std::wstring xml = o.ordner + L"\\aufgabe.xml";
-    const bool ok = Schreibe(xml, Xml(o.ordner + L"\\" + kDienst, o.argumente, sid)) &&
+    const std::wstring xml = hier + L"\\aufgabe.xml";
+    const bool ok = Schreibe(xml, Xml(hier + L"\\" + kDienst, o.argumente, sid)) &&
                     Schtasks(L"/Create /F /TN \"" + o.name + L"\" /XML \"" + xml + L"\"") == 0;
     DeleteFileW(xml.c_str());
     if (!ok) return ANLEGEN;
     if (!o.probe) Schtasks(std::wstring(L"/Change /DISABLE /TN \"") + kAlteAufgabe + L"\"");
+    if (!ablage::Gleich(bisher, hier) && IstAlteKopie(bisher)) RaeumeAlteKopie(bisher);
     Starte(o);
     // Windows startet die Aufgabe erst nach der Rueckkehr von schtasks. "Eingerichtet"
     // soll heissen, dass der Dienst da ist; antwortet er nicht, meldet es das Fenster.
@@ -244,21 +264,20 @@ int Richte(const Ort& o, const std::wstring& sid) {
 
 int Entferne(const Ort& o, bool auchDaten) {
     if (!HatAdminrechte()) return KEINE_RECHTE;
-    if (!Beende(o)) return LAEUFT_NOCH;
+    const std::wstring hier = ablage::Eigener(), bisher = Ordner(o);
+    const bool kopie = !ablage::Gleich(bisher, hier) && IstAlteKopie(bisher);
+    // Gehoert die Aufgabe einem anderen Ordner, in dem der Dienst noch liegt, bleibt sie.
+    if (!bisher.empty() && !ablage::Gleich(bisher, hier) && !kopie && ablage::Da(bisher + L"\\" + kDienst)) {
+        if (auchDaten) LoescheDaten();
+        return ANDERER_ORDNER;
+    }
+    if (!Beende(o, { hier, bisher })) return LAEUFT_NOCH;
     if (Vorhanden(o) && Schtasks(L"/Delete /F /TN \"" + o.name + L"\"") != 0) return ANLEGEN;
     // Ein offenes Fenster kann ihn bis eben noch einmal gestartet haben.
-    if (!Beende(o)) return LAEUFT_NOCH;
+    if (!Beende(o, { hier, bisher })) return LAEUFT_NOCH;
     if (!o.probe) Schtasks(std::wstring(L"/Change /ENABLE /TN \"") + kAlteAufgabe + L"\"");
-    const bool installiert = _wcsicmp(EigenerOrdner().c_str(), o.ordner.c_str()) == 0;
-    if (auchDaten || !installiert) LoescheDaten(o);
-    if (installiert) return OK;   // die Programme raeumt der Installer
-    // Nur, was Richte dorthin gelegt hat. Fremdes bleibt, und mit ihm der Ordner.
-    std::vector<std::wstring> weg = Module(o.ordner);
-    for (const wchar_t* d : kDateien) weg.push_back(d);
-    for (const auto& d : weg)
-        for (int i = 0; i < 20 && !DeleteFileW((o.ordner + L"\\" + d).c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND; i++) Sleep(100);
-    RemoveDirectoryW((o.ordner + L"\\modules").c_str());
-    RemoveDirectoryW(o.ordner.c_str());
+    if (kopie) RaeumeAlteKopie(bisher);
+    if (auchDaten) LoescheDaten();
     return OK;
 }
 
