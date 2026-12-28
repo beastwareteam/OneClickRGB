@@ -304,7 +304,6 @@ public:
     bool WriteEVisionRangeVerified(uint16_t lo, const uint8_t* data, int len, int* firstBadOffsetOut = nullptr);
     KeyApplyResult ApplyKeyColorsToDevice(const std::vector<kblayout::Key>& keys, const Lichtstand& st);
     bool SetEVisionEdge(uint8_t r, uint8_t g, uint8_t b, uint8_t mode, uint8_t brightness, uint8_t speed);
-    bool ResetGSkillRAM();
     bool SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b);
     void FullHIDReset(bool enableRAM);
     void ApplyColors(const Lichtstand& st);
@@ -315,6 +314,7 @@ private:
     // nurKanal >= 0: genau dieser Kanal, auch wenn er abgeschaltet ist.
     std::unique_ptr<treiber::Treiber> AuraTreiber(bool melden, int nurKanal);
     std::unique_ptr<treiber::Treiber> MausTreiber();
+    std::unique_ptr<treiber::Treiber> RamTreiber();
 
     void Melde(const wchar_t* text) { if (melde_) melde_(text); }
     void Loesche() { if (loesche_) loesche_(); }
