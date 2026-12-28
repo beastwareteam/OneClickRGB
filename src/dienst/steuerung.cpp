@@ -11,18 +11,6 @@ using namespace namen;
 
 namespace {
 
-struct Teil {
-    const char* id; const char* name;
-    bool Lichtstand::*an; Ergebnis Anwendebefund::*erg; bool ruecklesbar;
-};
-const Teil kTeile[] = {
-    {"aura",     "ASUS Aura",             &Lichtstand::enableAura,     &Anwendebefund::aura,     false},
-    {"maus",     "SteelSeries Rival 600", &Lichtstand::enableMouse,    &Anwendebefund::maus,     false},
-    {"tastatur", "EVision-Tastatur",      &Lichtstand::enableKeyboard, &Anwendebefund::tastatur, true},
-    {"kante",    "Tastatur-Kante",        &Lichtstand::enableEdge,     &Anwendebefund::kante,    true},
-    {"ram",      "G.Skill RAM",           &Lichtstand::enableRAM,      &Anwendebefund::ram,      false},
-};
-
 const char* Wort(Ergebnis e) {
     switch (e) {
         case Ergebnis::NichtGewaehlt: return "nicht_gewaehlt";
@@ -91,11 +79,11 @@ void LiesTeilkorrektur(const json& k, ChannelConfig& c) {
 bool Gleich(const Lichtstand& a, const Lichtstand& b) {
     if (a.red != b.red || a.green != b.green || a.blue != b.blue || a.brightness != b.brightness ||
         a.speed != b.speed || a.kbMode != b.kbMode || a.edgeMode != b.edgeMode) return false;
-    for (const auto& t : kTeile) if (a.*t.an != b.*t.an) return false;
+    for (const auto& t : Geraete::teile) if (a.*t.an != b.*t.an) return false;
     return true;
 }
 bool Sauber(const Lichtstand& st, const Anwendebefund& b) {
-    for (const auto& t : kTeile)
+    for (const auto& t : Geraete::teile)
         if (st.*t.an && b.*t.erg != Ergebnis::Bestaetigt && b.*t.erg != Ergebnis::Gesendet && b.*t.erg != Ergebnis::Trocken)
             return false;
     return true;
@@ -290,7 +278,7 @@ std::string Steuerung::Antworte(const std::string& anfrage) {
 
 json Steuerung::Stand() {
     json an, erg;
-    for (const auto& t : kTeile) { an[t.id] = stand_.*t.an; erg[t.id] = Wort(befund_.*t.erg); }
+    for (const auto& t : Geraete::teile) { an[t.id] = stand_.*t.an; erg[t.id] = Wort(befund_.*t.erg); }
     return { {"version", OCRGB_VERSION_TEXT}, {"trocken", opt_.trocken}, {"aus", cfg_.lightsOff},
              {"farbe", namen::Farbe(stand_.red, stand_.green, stand_.blue)}, {"helligkeit", stand_.brightness}, {"tempo", stand_.speed},
              {"tastatur", Wort(kTastatur, stand_.kbMode)}, {"kante", Wort(kKante, stand_.edgeMode)},
@@ -300,7 +288,7 @@ json Steuerung::Stand() {
 
 json Steuerung::Liste() {
     json l = json::array();
-    for (const auto& t : kTeile)
+    for (const auto& t : Geraete::teile)
         l.push_back({ {"id", t.id}, {"name", t.name}, {"an", stand_.*t.an},
                       {"ruecklesbar", t.ruecklesbar}, {"ergebnis", Wort(befund_.*t.erg)} });
     json kb = json::array(), ka = json::array();
@@ -331,7 +319,7 @@ json Steuerung::Setzen(const json& a) {
         if (!a["an"].is_object()) Weise("ungueltig", "an muss ein Objekt sein");
         for (auto it = a["an"].begin(); it != a["an"].end(); ++it) {
             const Teil* t = nullptr;
-            for (const auto& k : kTeile) if (it.key() == k.id) t = &k;
+            for (const auto& k : Geraete::teile) if (it.key() == k.id) t = &k;
             if (!t || !it->is_boolean()) Weise("ungueltig", "an: " + it.key().substr(0, 40));
             neu.*(t->an) = it->get<bool>();
         }
@@ -426,7 +414,7 @@ json Steuerung::Abstimmen(const json& a) {
     if (!a.contains("geraet")) Weise("ungueltig", "geraet fehlt");
     const std::string id = Text(a, "geraet");
     const Teil* t = nullptr;
-    for (const auto& k : kTeile) if (id == k.id) t = &k;
+    for (const auto& k : Geraete::teile) if (id == k.id) t = &k;
     if (!t) Weise("ungueltig", "geraet: " + id.substr(0, 40));
     const bool aura = id == "aura", alle = Wahr(a, "alle", false), zeigen = Wahr(a, "zeigen", true);
     if (a.contains("kanal") && !aura) Weise("ungueltig", "kanal gibt es nur bei aura");
@@ -467,7 +455,7 @@ json Steuerung::Abstimmen(const json& a) {
     bool gesendet = false;
     if (zeigen && !cfg_.lightsOff && stand_.*(t->an)) {
         Lichtstand nur = stand_;
-        for (const auto& k : kTeile) nur.*(k.an) = &k == t;
+        for (const auto& k : Geraete::teile) nur.*(k.an) = &k == t;
         l.unlock();
         geraete_.ApplyColors(nur);
         l.lock();
@@ -603,7 +591,7 @@ json Steuerung::Erkennen() {
     for (const auto& x : funde) {
         json e = { {"art", x.art}, {"marke", x.marke}, {"name", x.name}, {"kennung", x.kennung},
                    {"stand", stand[(int)x.stand]}, {"anzahl", x.anzahl} };
-        for (const auto& t : kTeile)
+        for (const auto& t : Geraete::teile)
             if (!strcmp(t.id, x.geraet)) { e["geraet"] = t.id; e["ergebnis"] = Wort(befund_.*t.erg); }
         f.push_back(e);
     }

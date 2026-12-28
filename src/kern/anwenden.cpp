@@ -1,18 +1,42 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "kern/geraete.h"
 
-static Ergebnis Gesendet(bool ok) { return ok ? Ergebnis::Gesendet : Ergebnis::Fehler; }
-static Ergebnis Gelesen(bool ok, bool antwort) {
-    return ok ? Ergebnis::Bestaetigt : antwort ? Ergebnis::Abweichung : Ergebnis::Fehler;
-}
+const Teil Geraete::teile[5] = {
+    {"aura", "ASUS Aura", L"ASUS Aura", L"ASUS Aura", L"ASUS Aura",
+     &Lichtstand::enableAura, &Anwendebefund::aura, false, nullptr, 0, &Geraete::AuraTreiber},
+    {"maus", "SteelSeries Rival 600", L"SteelSeries", L"SteelSeries", L"SteelSeries",
+     &Lichtstand::enableMouse, &Anwendebefund::maus, false, nullptr, 0, &Geraete::MausTreiber},
+    // KB_MODE_STATIC statt eines undokumentierten "Aus"-Modusbytes: ausserhalb belegter
+    // Werte wird nicht geschrieben (Projektregel 2). Ob Helligkeit 0 die Tastatur wirklich
+    // dunkel schaltet, sagt das Zuruecklesen - nicht diese Zeile.
+    {"tastatur", "EVision-Tastatur", L"Tastatur", L"EVision Keyboard", L"Keyboard mode ",
+     &Lichtstand::enableKeyboard, &Anwendebefund::tastatur, true, &Lichtstand::kbMode, KB_MODE_STATIC, &Geraete::TastaturTreiber},
+    {"kante", "Tastatur-Kante", L"Edge", L"EVision Edge", L"Edge LEDs",
+     &Lichtstand::enableEdge, &Anwendebefund::kante, true, &Lichtstand::edgeMode, EDGE_MODE_OFF, &Geraete::KanteTreiber},
+    {"ram", "G.Skill RAM", L"G.Skill RAM", L"G.Skill RAM", L"G.Skill RAM",
+     &Lichtstand::enableRAM, &Anwendebefund::ram, false, nullptr, 0, &Geraete::RamTreiber},
+};
+
 // Vorbelegung: jedes gewaehlte Geraet traegt "wert", jedes andere NichtGewaehlt.
 static Anwendebefund Vorgabe(const Lichtstand& st, Ergebnis wert) {
-    const Ergebnis n = Ergebnis::NichtGewaehlt;
     Anwendebefund b;
-    b.aura = st.enableAura ? wert : n;         b.maus  = st.enableMouse ? wert : n;
-    b.tastatur = st.enableKeyboard ? wert : n; b.kante = st.enableEdge ? wert : n;
-    b.ram = st.enableRAM ? wert : n;
+    for (const auto& t : Geraete::teile) b.*t.erg = st.*t.an ? wert : Ergebnis::NichtGewaehlt;
     return b;
+}
+static bool Gut(Ergebnis e) { return e == Ergebnis::Bestaetigt || e == Ergebnis::Gesendet; }
+
+static treiber::Auftrag Leuchte(const Teil& t, const Lichtstand& st) {
+    return {{st.red, st.green, st.blue}, t.modus ? st.*t.modus : (uint8_t)0, st.brightness, st.speed};
+}
+static treiber::Auftrag Dunkel(const Teil& t, const Lichtstand& st) {
+    return {{0, 0, 0}, t.modusAus, 0, st.speed, true};
+}
+
+// Der Treiber entsteht vor der Frage nach dem Probelauf: er verwirft den letzten Befund.
+Ergebnis Geraete::Schreibe(const Teil& t, const treiber::Auftrag& a) {
+    auto treiber = (this->*t.neu)();
+    if (DryRunSkip(t.probe)) return Ergebnis::Trocken;
+    return treiber::Fahre(*treiber, a);
 }
 
 //=============================================================================
@@ -119,20 +143,7 @@ void Geraete::FullHIDReset(bool enableRAM) {
 void Geraete::ApplyColors(const Lichtstand& st) {
     if (applying.exchange(true)) return;
 
-    // Copy values to local vars to avoid thread issues
-    uint8_t r = st.red;
-    uint8_t g = st.green;
-    uint8_t b = st.blue;
-    bool doAura = st.enableAura;
-    bool doMouse = st.enableMouse;
-    bool doKeyboard = st.enableKeyboard;
-    bool doEdge = st.enableEdge;
-    bool doRAM = st.enableRAM;
-    int kbMode = st.kbMode;
-    int brightness = st.brightness;
-    int speed = st.speed;
-    int edgeMode = st.edgeMode;
-    bool dryRun = trockenlauf;
+    const bool dryRun = trockenlauf;
     befund = Vorgabe(st, dryRun ? Ergebnis::Trocken : Ergebnis::Unbekannt);
 
     Loesche();
@@ -143,19 +154,17 @@ void Geraete::ApplyColors(const Lichtstand& st) {
     Melde(L"=== Applying RGB Settings ===");
 
     wchar_t buf[128];
-    swprintf(buf, 128, L"Color: #%02X%02X%02X", r, g, b);
+    swprintf(buf, 128, L"Color: #%02X%02X%02X", st.red, st.green, st.blue);
     Melde(buf);
 
     // Skip hardware communication in dry-run mode
     if (dryRun) {
-        if (doAura) Melde(L"[DRY] ASUS Aura: skipped");
-        if (doMouse) Melde(L"[DRY] SteelSeries: skipped");
-        if (doKeyboard) {
-            swprintf(buf, 128, L"[DRY] Keyboard mode %d: skipped", kbMode);
-            Melde(buf);
+        for (const auto& t : teile) {
+            if (!(st.*t.an)) continue;
+            std::wstring zeile = std::wstring(L"[DRY] ") + t.probeAlle;
+            if (t.an == &Lichtstand::enableKeyboard) zeile += std::to_wstring(st.kbMode);
+            Melde((zeile + L": skipped").c_str());
         }
-        if (doEdge) Melde(L"[DRY] Edge LEDs: skipped");
-        if (doRAM) Melde(L"[DRY] G.Skill RAM: skipped");
         Melde(L"=== DRY RUN Complete ===");
         applying = false;
         return;
@@ -168,69 +177,31 @@ void Geraete::ApplyColors(const Lichtstand& st) {
 
         // Deterministic adapter order.
         //
-        // Every setter's bool is collected instead of dropped. It used to be
-        // discarded for all five devices, so "=== Done! ===" printed even when
-        // the line right above it said "Edge ABWEICHUNG" or "Keyboard MISMATCH"
-        // - the final line of the log contradicted the finding two lines up, and
-        // the final line is the one people read. Same class of bug as reporting
-        // an unverified write as success (CLAUDE.md rule 1), one level up.
+        // Every result is collected instead of dropped: "=== Done! ===" used to
+        // print even when the line right above it said "Edge ABWEICHUNG", and the
+        // final line is the one people read.
         //
-        // What the bool means differs per device and the wording below keeps
-        // that apart: keyboard and edge read the value back and compare, so
-        // theirs is "verified". Aura, mouse and RAM only report that the write
-        // was handed to the device - their read-back verification is Phase 1 of
-        // the remediation plan and is not done yet.
-        const wchar_t* failedUnverified[3] = {nullptr, nullptr, nullptr};
-        int nFailedUnverified = 0;
-        const wchar_t* failedVerified[2] = {nullptr, nullptr};
-        int nFailedVerified = 0;
-
-        if (doAura) {
-            const bool ok = SetAsusAura(r, g, b);
-            befund.aura = Gesendet(ok);
-            if (!ok) failedUnverified[nFailedUnverified++] = L"ASUS Aura";
-        }
-        if (doMouse) {
-            const bool ok = SetSteelSeries(r, g, b);
-            befund.maus = Gesendet(ok);
-            if (!ok) failedUnverified[nFailedUnverified++] = L"SteelSeries";
-        }
-        if (doKeyboard) {
-            const bool ok = SetEVisionKeyboard(r, g, b, kbMode, brightness, speed);
-            befund.tastatur = Gelesen(ok, tastaturBefund.valid);
-            if (!ok)
-                failedVerified[nFailedVerified++] = L"Tastatur";
-        }
-        if (doEdge) {
-            const bool ok = SetEVisionEdge(r, g, b, edgeMode, (uint8_t)brightness, (uint8_t)speed);
-            befund.kante = Gelesen(ok, kantenBefund.valid);
-            if (!ok)
-                failedVerified[nFailedVerified++] = L"Edge";
-        }
-        if (doRAM) {
-            const bool ok = SetGSkillRAM(r, g, b);
-            befund.ram = Gesendet(ok);
-            if (!ok) failedUnverified[nFailedUnverified++] = L"G.Skill RAM";
+        // What success means differs per device and the wording below keeps that
+        // apart: keyboard and edge read the value back and compare, so theirs is
+        // "verified". Aura, mouse and RAM only report that the write was handed to
+        // the device.
+        std::wstring nichtVerifiziert, fehlgeschlagen;
+        for (const auto& t : teile) {
+            if (!(st.*t.an)) continue;
+            const Ergebnis e = Schreibe(t, Leuchte(t, st));
+            befund.*t.erg = e;
+            if (Gut(e)) continue;
+            std::wstring& namen = t.ruecklesbar ? nichtVerifiziert : fehlgeschlagen;
+            namen += (namen.empty() ? L"" : L", ") + std::wstring(t.kurz);
         }
 
         hid_exit();
 
-        if (nFailedVerified == 0 && nFailedUnverified == 0) {
+        if (nichtVerifiziert.empty() && fehlgeschlagen.empty()) {
             Melde(L"=== Done! ===");
         } else {
-            wchar_t line[256];
-            if (nFailedVerified > 0) {
-                std::wstring names = failedVerified[0];
-                for (int i = 1; i < nFailedVerified; i++) names += L", " + std::wstring(failedVerified[i]);
-                swprintf(line, 256, L"=== NICHT VERIFIZIERT: %s ===", names.c_str());
-                Melde(line);
-            }
-            if (nFailedUnverified > 0) {
-                std::wstring names = failedUnverified[0];
-                for (int i = 1; i < nFailedUnverified; i++) names += L", " + std::wstring(failedUnverified[i]);
-                swprintf(line, 256, L"=== FEHLGESCHLAGEN: %s ===", names.c_str());
-                Melde(line);
-            }
+            if (!nichtVerifiziert.empty()) Melde((L"=== NICHT VERIFIZIERT: " + nichtVerifiziert + L" ===").c_str());
+            if (!fehlgeschlagen.empty()) Melde((L"=== FEHLGESCHLAGEN: " + fehlgeschlagen + L" ===").c_str());
             Melde(L"=== Mit Abweichungen beendet - Details oben ===");
         }
     }
@@ -253,8 +224,8 @@ void Geraete::ApplyColors(const Lichtstand& st) {
 // ApplyLightsOff ist jetzt der eine Weg, den beide gehen. Zwei Fassungen
 // derselben Sache laufen auseinander, sobald jemand nur eine pflegt.
 //
-// ignoreOverride=true bei Aura: "aus" ist kein Farbwunsch, sondern ein Zustand
-// (siehe ResolveChannelColor in channel_config.h).
+// Auftrag::aus: "aus" ist kein Farbwunsch, sondern ein Zustand (siehe
+// ResolveChannelColor in channel_config.h).
 //
 // Gemeldet wird nur, was zurueckgelesen wurde. Tastatur und Edge koennen das,
 // Aura, Maus und RAM nicht - deren Zeilen sagen "geschrieben", nie "verifiziert"
@@ -274,7 +245,7 @@ bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
         return false;
     }
 
-    bool kbOk = true, edgeOk = true;
+    std::wstring nichtVerifiziert;
     int  unverifiedTried = 0, unverifiedAcked = 0;
 
     std::unique_lock<std::mutex> ioLock(io, std::defer_lock);
@@ -296,52 +267,24 @@ bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
     {
         hid_init();
 
-        if (st.enableAura) {
-            unverifiedTried++;
-            const bool ok = SetAsusAura(0, 0, 0, /*ignoreOverride*/ true);
-            befund.aura = Gesendet(ok);
-            if (ok) unverifiedAcked++;
-        }
-        if (st.enableMouse) {
-            unverifiedTried++;
-            const bool ok = SetSteelSeries(0, 0, 0);
-            befund.maus = Gesendet(ok);
-            if (ok) unverifiedAcked++;
-        }
-        if (st.enableKeyboard) {
-            // KB_MODE_STATIC statt eines undokumentierten "Aus"-Modusbytes:
-            // ausserhalb belegter Werte wird nicht geschrieben (Projektregel 2).
-            // Ob Helligkeit 0 die Tastatur wirklich dunkel schaltet, sagt der
-            // Read-back im Setter - nicht diese Zeile.
-            kbOk = SetEVisionKeyboard(0, 0, 0, KB_MODE_STATIC, 0, st.speed);
-            befund.tastatur = Gelesen(kbOk, tastaturBefund.valid);
-        }
-        if (st.enableEdge) {
-            edgeOk = SetEVisionEdge(0, 0, 0, EDGE_MODE_OFF, 0, 0);
-            befund.kante = Gelesen(edgeOk, kantenBefund.valid);
-        }
-        if (st.enableRAM) {
-            unverifiedTried++;
-            const bool ok = SetGSkillRAM(0, 0, 0);
-            befund.ram = Gesendet(ok);
-            if (ok) unverifiedAcked++;
+        for (const auto& t : teile) {
+            if (!(st.*t.an)) continue;
+            const Ergebnis e = Schreibe(t, Dunkel(t, st));
+            befund.*t.erg = e;
+            if (!t.ruecklesbar) {
+                unverifiedTried++;
+                if (Gut(e)) unverifiedAcked++;
+            } else if (!Gut(e)) {
+                nichtVerifiziert += (nichtVerifiziert.empty() ? L"" : L", ") + std::wstring(t.kurz);
+            }
         }
 
         hid_exit();
     }
 
-    const bool verified = kbOk && edgeOk;
-
-    if (verified) {
-        Melde(L"=== Aus verifiziert (Tastatur und Edge zur\u00FCckgelesen) ===");
-    } else {
-        std::wstring names;
-        if (!kbOk)   names = L"Tastatur";
-        if (!edgeOk) names += (names.empty() ? L"Edge" : L", Edge");
-        wchar_t line[192];
-        swprintf(line, 192, L"=== Aus NICHT verifiziert: %s ===", names.c_str());
-        Melde(line);
-    }
+    const bool verified = nichtVerifiziert.empty();
+    if (verified) Melde(L"=== Aus verifiziert (Tastatur und Edge zur\u00FCckgelesen) ===");
+    else Melde((L"=== Aus NICHT verifiziert: " + nichtVerifiziert + L" ===").c_str());
 
     if (unverifiedTried > 0) {
         wchar_t line[192];

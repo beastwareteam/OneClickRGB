@@ -833,12 +833,8 @@ std::unique_ptr<treiber::Treiber> Geraete::KanteTreiber() {
 }
 
 bool Geraete::SetEVisionKeyboard(uint8_t r, uint8_t g, uint8_t b, uint8_t mode, uint8_t brightness, uint8_t speed) {
-    auto t = TastaturTreiber();
-    if (DryRunSkip(L"EVision Keyboard")) return false;
-    return treiber::Fahre(*t, {{r, g, b}, mode, brightness, speed}) == Ergebnis::Bestaetigt;
+    return Schreibe(teile[2], {{r, g, b}, mode, brightness, speed}) == Ergebnis::Bestaetigt;
 }
 bool Geraete::SetEVisionEdge(uint8_t r, uint8_t g, uint8_t b, uint8_t mode, uint8_t brightness, uint8_t speed) {
-    auto t = KanteTreiber();
-    if (DryRunSkip(L"EVision Edge")) return false;
-    return treiber::Fahre(*t, {{r, g, b}, mode, brightness, speed}) == Ergebnis::Bestaetigt;
+    return Schreibe(teile[3], {{r, g, b}, mode, brightness, speed}) == Ergebnis::Bestaetigt;
 }

@@ -85,7 +85,5 @@ std::unique_ptr<treiber::Treiber> Geraete::RamTreiber() {
 }
 
 bool Geraete::SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) {
-    if (DryRunSkip(L"G.Skill RAM")) return false;
-    auto t = RamTreiber();
-    return treiber::Fahre(*t, {{r, g, b}}) == Ergebnis::Gesendet;
+    return Schreibe(teile[4], {{r, g, b}}) == Ergebnis::Gesendet;
 }

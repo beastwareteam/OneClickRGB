@@ -368,9 +368,7 @@ std::unique_ptr<treiber::Treiber> Geraete::AuraTreiber(bool melden, int nurKanal
 
 // ignoreOverride ist der Ausschaltweg (siehe ResolveChannelColor).
 bool Geraete::SetAsusAura(uint8_t r, uint8_t g, uint8_t b, bool ignoreOverride) {
-    if (DryRunSkip(L"ASUS Aura")) return false;
-    auto t = AuraTreiber(true, -1);
-    return treiber::Fahre(*t, {{r, g, b}, 0, 0, 0, ignoreOverride}) == Ergebnis::Gesendet;
+    return Schreibe(teile[0], {{r, g, b}, 0, 0, 0, ignoreOverride}) == Ergebnis::Gesendet;
 }
 
 // Quick update for live preview (single call, no status messages)

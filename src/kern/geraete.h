@@ -216,6 +216,24 @@ struct Anwendebefund {
              kante = Ergebnis::Unbekannt, ram = Ergebnis::Unbekannt;
 };
 
+class Geraete;
+
+// Ein Eintrag der Geraeteliste: wie es heisst, was es braucht, wer es schreibt. Anwenden,
+// Ausschalten und der Dienst gehen dieselbe Liste durch (Geraete::teile, anwenden.cpp).
+struct Teil {
+    const char*    id;           // Name in Schnittstelle und Einstellungen
+    const char*    name;         // fuer Menschen
+    const wchar_t* kurz;         // in der Schlusszeile einer Anwendung
+    const wchar_t* probe;        // in der Zeile eines verhinderten Schreibens
+    const wchar_t* probeAlle;    // dasselbe beim Anwenden aller Geraete
+    bool     Lichtstand::*an;
+    Ergebnis Anwendebefund::*erg;
+    bool     ruecklesbar;
+    uint8_t  Lichtstand::*modus; // nullptr: kennt nur eine Farbe
+    uint8_t  modusAus;
+    std::unique_ptr<treiber::Treiber> (Geraete::*neu)();
+};
+
 // Der gespeicherte Lichtstand. Ein unbekannter Kantenmodus wird dabei gueltig.
 inline Lichtstand LichtstandAus(const RGBConfig& cfg) {
     Lichtstand st;
@@ -283,6 +301,8 @@ public:
     EdgeVerifyResult   kantenBefund;
     Anwendebefund      befund;        // von ApplyColors und ApplyLightsOff
 
+    static const Teil teile[5];       // in der Reihenfolge, in der geschrieben wird
+
     // ApplyColors, ApplyLightsOff, FullHIDReset, SetAsusAuraQuick, TestAsusChannel,
     // IdentifyMouseZone sowie Scan/HasChanged/InitAsusHardware nehmen die Sperre
     // selbst: nie rufen, waehrend man sie haelt. Alle anderen erwarten, dass der
@@ -311,8 +331,11 @@ public:
     bool TestAsusChannel(int channel, uint8_t r, uint8_t g, uint8_t b);
 
 private:
+    Ergebnis Schreibe(const Teil& t, const treiber::Auftrag& a);
+
     // nurKanal >= 0: genau dieser Kanal, auch wenn er abgeschaltet ist.
     std::unique_ptr<treiber::Treiber> AuraTreiber(bool melden, int nurKanal);
+    std::unique_ptr<treiber::Treiber> AuraTreiber() { return AuraTreiber(true, -1); }
     std::unique_ptr<treiber::Treiber> MausTreiber();
     std::unique_ptr<treiber::Treiber> TastaturTreiber();
     std::unique_ptr<treiber::Treiber> KanteTreiber();

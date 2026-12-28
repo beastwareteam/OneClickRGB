@@ -57,9 +57,7 @@ std::unique_ptr<treiber::Treiber> Geraete::MausTreiber() {
 }
 
 bool Geraete::SetSteelSeries(uint8_t r, uint8_t g, uint8_t b) {
-    if (DryRunSkip(L"SteelSeries")) return false;
-    auto t = MausTreiber();
-    return treiber::Fahre(*t, {{r, g, b}}) == Ergebnis::Gesendet;
+    return Schreibe(teile[1], {{r, g, b}}) == Ergebnis::Gesendet;
 }
 
 // Write each mouse zone its own (corrected) colour.
