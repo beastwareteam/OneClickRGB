@@ -202,18 +202,15 @@ struct Lichtstand {
     uint8_t kbMode = KB_MODE_STATIC;
     uint8_t edgeMode = EDGE_MODE_STATIC;
 
-    // Device selection
-    bool enableAura = true;
-    bool enableMouse = true;
-    bool enableKeyboard = true;
-    bool enableRAM = true;
-    bool enableEdge = true;
+    Auswahl wahl;
 };
 
-// Was die letzte Anwendung je Geraet ergab (Ergebnis: kern/treiber.h).
+constexpr int kTeile = 5;
+
+// Was die letzte Anwendung je Geraet ergab (Ergebnis: kern/treiber.h), an der Stelle, die
+// es in Geraete::teile hat. Ein festes Feld: Schlafen und der Arbeiter fassen es beide an.
 struct Anwendebefund {
-    Ergebnis aura = Ergebnis::Unbekannt, maus = Ergebnis::Unbekannt, tastatur = Ergebnis::Unbekannt,
-             kante = Ergebnis::Unbekannt, ram = Ergebnis::Unbekannt;
+    Ergebnis von[kTeile] = {};
 };
 
 class Geraete;
@@ -226,8 +223,6 @@ struct Teil {
     const wchar_t* kurz;         // in der Schlusszeile einer Anwendung
     const wchar_t* probe;        // in der Zeile eines verhinderten Schreibens
     const wchar_t* probeAlle;    // dasselbe beim Anwenden aller Geraete
-    bool     Lichtstand::*an;
-    Ergebnis Anwendebefund::*erg;
     bool     ruecklesbar;
     uint8_t  Lichtstand::*modus; // nullptr: kennt nur eine Farbe
     uint8_t  modusAus;
@@ -244,11 +239,7 @@ inline Lichtstand LichtstandAus(const RGBConfig& cfg) {
     st.speed      = cfg.speed;
     st.kbMode     = cfg.kbMode;
     st.edgeMode   = NormalizeEdgeMode(cfg.edgeMode);
-    st.enableAura     = cfg.enableAura;
-    st.enableMouse    = cfg.enableMouse;
-    st.enableKeyboard = cfg.enableKeyboard;
-    st.enableRAM      = cfg.enableRAM;
-    st.enableEdge     = cfg.enableEdge;
+    st.wahl       = cfg.wahl;
     return st;
 }
 
@@ -304,7 +295,11 @@ public:
     EdgeVerifyResult   kantenBefund;
     Anwendebefund      befund;        // von ApplyColors und ApplyLightsOff
 
-    static const Teil teile[5];       // in der Reihenfolge, in der geschrieben wird
+    static const Teil teile[kTeile];  // in der Reihenfolge, in der geschrieben wird
+    static int Stelle(const std::string& id) {   // -1: kennt niemand
+        for (int i = 0; i < kTeile; i++) if (id == teile[i].id) return i;
+        return -1;
+    }
 
     // ApplyColors, ApplyLightsOff, FullHIDReset, SetAsusAuraQuick, TestAsusChannel,
     // IdentifyMouseZone sowie Scan/HasChanged/InitAsusHardware nehmen die Sperre

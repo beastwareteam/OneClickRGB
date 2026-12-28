@@ -684,8 +684,6 @@ struct AppState : Lichtstand {
     HWND hStatus = NULL;
     HWND hStatusBorder = NULL;  // Rounded border container for status log
     HWND hLogo = NULL;  // Logo control (always on top)
-    HWND hCheckAura = NULL, hCheckMouse = NULL, hCheckKeyboard = NULL;
-    HWND hCheckRAM = NULL, hCheckEdge = NULL;
     HWND hCheckAutostart = NULL, hCheckMinimizeTray = NULL, hCheckAutoApply = NULL;
     // Titlebar buttons
     HWND hBtnClose = NULL, hBtnMaximize = NULL, hBtnMinimize = NULL;
@@ -919,11 +917,7 @@ void SaveProfile(const std::wstring& name) {
         file << "speed=" << (int)g_state.speed << "\n";
         file << "kbMode=" << (int)g_state.kbMode << "\n";
         file << "edgeMode=" << (int)g_state.edgeMode << "\n";
-        file << "enableAura=" << g_state.enableAura << "\n";
-        file << "enableMouse=" << g_state.enableMouse << "\n";
-        file << "enableKeyboard=" << g_state.enableKeyboard << "\n";
-        file << "enableRAM=" << g_state.enableRAM << "\n";
-        file << "enableEdge=" << g_state.enableEdge << "\n";
+        for (const auto& n : kAlteNamen) file << n.schluessel << "=" << g_state.wahl.An(n.id) << "\n";
         file.close();
         // The profile just written becomes the active one. Without this,
         // lastProfile kept pointing at whatever was loaded before, so the next
@@ -949,11 +943,7 @@ bool LoadProfile(const std::wstring& name) {
     uint8_t speed = g_state.speed;
     uint8_t kbMode = g_state.kbMode;
     uint8_t edgeMode = g_state.edgeMode;
-    bool enableAura = g_state.enableAura;
-    bool enableMouse = g_state.enableMouse;
-    bool enableKeyboard = g_state.enableKeyboard;
-    bool enableRAM = g_state.enableRAM;
-    bool enableEdge = g_state.enableEdge;
+    Auswahl wahl = g_state.wahl;
 
     std::string line;
     while (std::getline(file, line)) {
@@ -975,11 +965,7 @@ bool LoadProfile(const std::wstring& name) {
             else if (key == "speed") speed = (uint8_t)val;
             else if (key == "kbMode") kbMode = (uint8_t)val;
             else if (key == "edgeMode") edgeMode = (uint8_t)val;
-            else if (key == "enableAura") enableAura = (val != 0);
-            else if (key == "enableMouse") enableMouse = (val != 0);
-            else if (key == "enableKeyboard") enableKeyboard = (val != 0);
-            else if (key == "enableRAM") enableRAM = (val != 0);
-            else if (key == "enableEdge") enableEdge = (val != 0);
+            else for (const auto& n : kAlteNamen) if (key == n.schluessel) wahl.Setze(n.id, val != 0);
         }
     }
 
@@ -1006,11 +992,7 @@ bool LoadProfile(const std::wstring& name) {
     g_state.speed = ClampSpeed(speed);
     g_state.kbMode = kbMode;
     g_state.edgeMode = NormalizeEdgeMode(edgeMode);
-    g_state.enableAura = enableAura;
-    g_state.enableMouse = enableMouse;
-    g_state.enableKeyboard = enableKeyboard;
-    g_state.enableRAM = enableRAM;
-    g_state.enableEdge = enableEdge;
+    g_state.wahl = wahl;
     g_state.currentProfile = name;
     g_state.lastProfile = name;
 
@@ -1109,6 +1091,17 @@ static void GibEinzelplatzFrei() {
 
 // Eine Antwort des Dienstes auf dem Weg in den Fensterfaden.
 struct DienstStand { json stand, einstellungen; };
+
+// Die Auswahlkaestchen, von links nach rechts.
+struct Kasten { const char* id; int nr; const wchar_t* text; HWND h; };
+static Kasten g_kaesten[] = {
+    {"aura", ID_CHECK_AURA, L"Aura", NULL}, {"maus", ID_CHECK_MOUSE, L"Mouse", NULL}, {"tastatur", ID_CHECK_KEYBOARD, L"Keyboard", NULL},
+    {"ram", ID_CHECK_RAM, L"RAM", NULL}, {"kante", ID_CHECK_EDGE, L"Edge", NULL},
+};
+static void HakeKaesten() {
+    for (const auto& k : g_kaesten)
+        if (k.h) SendMessage(k.h, BM_SETCHECK, g_state.wahl.An(k.id) ? BST_CHECKED : BST_UNCHECKED, 0);
+}
 
 std::atomic<long long> g_nummer{-1};   // zuletzt uebernommene Aenderungsnummer des Dienstes
 
@@ -1438,11 +1431,7 @@ void UpdateAllControls() {
         swprintf(hex, 10, L"#%02X%02X%02X", g_state.red, g_state.green, g_state.blue);
         SetWindowTextW(g_state.hEditHex, hex);
     }
-    if (g_state.hCheckAura) SendMessage(g_state.hCheckAura, BM_SETCHECK, g_state.enableAura ? BST_CHECKED : BST_UNCHECKED, 0);
-    if (g_state.hCheckMouse) SendMessage(g_state.hCheckMouse, BM_SETCHECK, g_state.enableMouse ? BST_CHECKED : BST_UNCHECKED, 0);
-    if (g_state.hCheckKeyboard) SendMessage(g_state.hCheckKeyboard, BM_SETCHECK, g_state.enableKeyboard ? BST_CHECKED : BST_UNCHECKED, 0);
-    if (g_state.hCheckRAM) SendMessage(g_state.hCheckRAM, BM_SETCHECK, g_state.enableRAM ? BST_CHECKED : BST_UNCHECKED, 0);
-    if (g_state.hCheckEdge) SendMessage(g_state.hCheckEdge, BM_SETCHECK, g_state.enableEdge ? BST_CHECKED : BST_UNCHECKED, 0);
+    HakeKaesten();
     if (g_state.hCheckAutostart) SendMessage(g_state.hCheckAutostart, BM_SETCHECK, g_state.autostart ? BST_CHECKED : BST_UNCHECKED, 0);
     if (g_state.hCheckMinimizeTray) SendMessage(g_state.hCheckMinimizeTray, BM_SETCHECK, g_state.minimizeToTray ? BST_CHECKED : BST_UNCHECKED, 0);
     if (g_state.hCheckAutoApply) SendMessage(g_state.hCheckAutoApply, BM_SETCHECK, g_state.autoApply ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -4431,21 +4420,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // expanded client areas (from Modern UI glow) from overlapping.
         int ck_width = 105;
         int ck_step = 120;
-        g_state.hCheckAura = CreateWindowW(L"BUTTON", L"Aura", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            gx, gy, ck_width, 20, hWnd, (HMENU)ID_CHECK_AURA, hInst, NULL);
-        g_state.hCheckMouse = CreateWindowW(L"BUTTON", L"Mouse", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            gx+ck_step, gy, ck_width, 20, hWnd, (HMENU)ID_CHECK_MOUSE, hInst, NULL);
-        g_state.hCheckKeyboard = CreateWindowW(L"BUTTON", L"Keyboard", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            gx+ck_step*2, gy, ck_width, 20, hWnd, (HMENU)ID_CHECK_KEYBOARD, hInst, NULL);
-        g_state.hCheckRAM = CreateWindowW(L"BUTTON", L"RAM", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            gx+ck_step*3, gy, ck_width, 20, hWnd, (HMENU)ID_CHECK_RAM, hInst, NULL);
-        g_state.hCheckEdge = CreateWindowW(L"BUTTON", L"Edge", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            gx+ck_step*4, gy, ck_width, 20, hWnd, (HMENU)ID_CHECK_EDGE, hInst, NULL);
-        SendMessage(g_state.hCheckAura, BM_SETCHECK, g_state.enableAura ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessage(g_state.hCheckMouse, BM_SETCHECK, g_state.enableMouse ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessage(g_state.hCheckKeyboard, BM_SETCHECK, g_state.enableKeyboard ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessage(g_state.hCheckRAM, BM_SETCHECK, g_state.enableRAM ? BST_CHECKED : BST_UNCHECKED, 0);
-        SendMessage(g_state.hCheckEdge, BM_SETCHECK, g_state.enableEdge ? BST_CHECKED : BST_UNCHECKED, 0);
+        for (int i = 0; i < (int)std::size(g_kaesten); i++)
+            g_kaesten[i].h = CreateWindowW(L"BUTTON", g_kaesten[i].text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                gx + ck_step * i, gy, ck_width, 20, hWnd, (HMENU)(INT_PTR)g_kaesten[i].nr, hInst, NULL);
+        HakeKaesten();
 
         // Utility buttons (second row)
         int btnY2 = gy + 24;
@@ -5005,11 +4983,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 CommitStateAndApply(false);
             }
         }
-        else if (id == ID_CHECK_AURA) { g_state.enableAura = (SendMessage(g_state.hCheckAura, BM_GETCHECK, 0, 0) == BST_CHECKED); CommitStateAndApply(false); }
-        else if (id == ID_CHECK_MOUSE) { g_state.enableMouse = (SendMessage(g_state.hCheckMouse, BM_GETCHECK, 0, 0) == BST_CHECKED); CommitStateAndApply(false); }
-        else if (id == ID_CHECK_KEYBOARD) { g_state.enableKeyboard = (SendMessage(g_state.hCheckKeyboard, BM_GETCHECK, 0, 0) == BST_CHECKED); CommitStateAndApply(false); }
-        else if (id == ID_CHECK_RAM) { g_state.enableRAM = (SendMessage(g_state.hCheckRAM, BM_GETCHECK, 0, 0) == BST_CHECKED); CommitStateAndApply(false); }
-        else if (id == ID_CHECK_EDGE) { g_state.enableEdge = (SendMessage(g_state.hCheckEdge, BM_GETCHECK, 0, 0) == BST_CHECKED); CommitStateAndApply(false); }
+        else if (id >= ID_CHECK_AURA && id <= ID_CHECK_EDGE) {
+            for (const auto& k : g_kaesten)
+                if (k.nr == id) g_state.wahl.Setze(k.id, SendMessage(k.h, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            CommitStateAndApply(false);
+        }
         else if (id == ID_CHECK_AUTOSTART) {
             g_state.autostart = (SendMessage(g_state.hCheckAutostart, BM_GETCHECK, 0, 0) == BST_CHECKED);
             SetAutoStart(g_state.autostart);

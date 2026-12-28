@@ -12,8 +12,7 @@ inline json Setzen(const Lichtstand& st, bool einschalten) {
     json a = { {"befehl", "setzen"}, {"farbe", namen::Farbe(st.red, st.green, st.blue)},
                {"helligkeit", ClampBrightness(st.brightness)}, {"tempo", ClampSpeed(st.speed)},
                {"einschalten", einschalten},
-               {"an", { {"aura", st.enableAura}, {"maus", st.enableMouse}, {"tastatur", st.enableKeyboard},
-                        {"kante", st.enableEdge}, {"ram", st.enableRAM} }} };
+               {"an", st.wahl.von} };
     if (const char* n = namen::Heisst(namen::kTastatur, st.kbMode)) a["tastatur"] = n;
     if (const char* n = namen::Heisst(namen::kKante, st.edgeMode)) a["kante"] = n;
     return a;
@@ -28,10 +27,7 @@ inline bool Uebernimm(const json& s, Lichtstand& st, bool& aus) {
         n.speed      = ClampSpeed(s.at("tempo").get<uint8_t>());
         namen::Finde(namen::kTastatur, s.at("tastatur").get<std::string>(), n.kbMode);
         namen::Finde(namen::kKante, s.at("kante").get<std::string>(), n.edgeMode);
-        const json& an = s.at("an");
-        n.enableAura = an.at("aura").get<bool>();         n.enableMouse = an.at("maus").get<bool>();
-        n.enableKeyboard = an.at("tastatur").get<bool>(); n.enableEdge = an.at("kante").get<bool>();
-        n.enableRAM = an.at("ram").get<bool>();
+        n.wahl.von = s.at("an").get<std::map<std::string, bool>>();   // genau die, die der Dienst kennt
         const bool a = s.at("aus").get<bool>();
         st = n;
         aus = a;

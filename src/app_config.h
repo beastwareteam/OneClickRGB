@@ -24,6 +24,22 @@
 
 using json = nlohmann::json;
 
+// Welche Geraete leuchten sollen, nach dem Namen in der Schnittstelle. Wer nicht
+// genannt ist, ist an: ein neues Geraet soll nicht dunkel anfangen.
+struct Auswahl {
+    std::map<std::string, bool> von = { {"aura", true}, {"maus", true}, {"tastatur", true}, {"kante", true}, {"ram", true} };
+
+    bool An(const std::string& id) const { const auto i = von.find(id); return i == von.end() || i->second; }
+    void Setze(const std::string& id, bool an) { von[id] = an; }
+};
+
+// So heissen die ersten fuenf seit jeher in config.json und in den Profilen. Aeltere
+// Fassungen lesen beides, deshalb bleiben die Schluessel.
+struct AlterName { const char* id; const char* schluessel; };
+static const AlterName kAlteNamen[] = {
+    {"aura", "enableAura"}, {"maus", "enableMouse"}, {"tastatur", "enableKeyboard"}, {"ram", "enableRAM"}, {"kante", "enableEdge"},
+};
+
 //=============================================================================
 // RGBConfig - unified persistent settings
 //=============================================================================
@@ -81,11 +97,7 @@ public:
     std::vector<std::string> powerDeviceOptIn;
 
     //--- Device enables ---
-    bool enableAura     = true;
-    bool enableMouse    = true;
-    bool enableKeyboard = true;
-    bool enableRAM      = true;
-    bool enableEdge     = true;
+    Auswahl wahl;
 
     //--- App behaviour ---
     bool autostart      = false;
@@ -180,11 +192,9 @@ public:
         j["savedG"]          = savedG;
         j["savedB"]          = savedB;
 
-        j["enableAura"]     = enableAura;
-        j["enableMouse"]    = enableMouse;
-        j["enableKeyboard"] = enableKeyboard;
-        j["enableRAM"]      = enableRAM;
-        j["enableEdge"]     = enableEdge;
+        Auswahl weitere = wahl;
+        for (const auto& n : kAlteNamen) { j[n.schluessel] = wahl.An(n.id); weitere.von.erase(n.id); }
+        if (!weitere.von.empty()) j["geraete"] = weitere.von;
 
         j["autostart"]      = autostart;
         j["minimizeToTray"] = minimizeToTray;
@@ -276,11 +286,9 @@ public:
             savedG          = (uint8_t)j.value("savedG", (int)savedG);
             savedB          = (uint8_t)j.value("savedB", (int)savedB);
 
-            enableAura     = j.value("enableAura",     enableAura);
-            enableMouse    = j.value("enableMouse",    enableMouse);
-            enableKeyboard = j.value("enableKeyboard", enableKeyboard);
-            enableRAM      = j.value("enableRAM",      enableRAM);
-            enableEdge     = j.value("enableEdge",     enableEdge);
+            for (const auto& n : kAlteNamen) wahl.Setze(n.id, j.value(n.schluessel, wahl.An(n.id)));
+            if (j.contains("geraete") && j["geraete"].is_object())
+                for (const auto& [id, an] : j["geraete"].items()) if (an.is_boolean()) wahl.Setze(id, an.get<bool>());
 
             autostart      = j.value("autostart",      autostart);
             minimizeToTray = j.value("minimizeToTray", minimizeToTray);

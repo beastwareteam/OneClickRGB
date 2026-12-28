@@ -12,7 +12,17 @@ void ClearStatus();
 RGBConfig g_config;
 Geraete   g_geraete(g_config, AppendStatus, ClearStatus);
 
+// v3.6.0 hatte je Geraet ein eigenes Feld.
+struct Schalter {
+    Auswahl& wahl; const char* id;
+    Schalter& operator=(bool an) { wahl.Setze(id, an); return *this; }
+    Schalter& operator=(const Schalter& s) { return *this = (bool)s; }
+    operator bool() const { return wahl.An(id); }
+};
+
 struct Zustand : Lichtstand {
+    Schalter enableAura{wahl, "aura"}, enableMouse{wahl, "maus"}, enableKeyboard{wahl, "tastatur"},
+             enableRAM{wahl, "ram"}, enableEdge{wahl, "kante"};
     bool& dryRun = g_geraete.trockenlauf;
     std::wstring statusLog, lastStatusLine;
     ULONGLONG lastStatusTick = 0;

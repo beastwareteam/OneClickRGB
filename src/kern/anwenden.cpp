@@ -1,26 +1,26 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "kern/geraete.h"
 
-const Teil Geraete::teile[5] = {
+const Teil Geraete::teile[kTeile] = {
     {"aura", "ASUS Aura", L"ASUS Aura", L"ASUS Aura", L"ASUS Aura",
-     &Lichtstand::enableAura, &Anwendebefund::aura, false, nullptr, 0, &Geraete::AuraTreiber},
+     false, nullptr, 0, &Geraete::AuraTreiber},
     {"maus", "SteelSeries Rival 600", L"SteelSeries", L"SteelSeries", L"SteelSeries",
-     &Lichtstand::enableMouse, &Anwendebefund::maus, false, nullptr, 0, &Geraete::MausTreiber},
+     false, nullptr, 0, &Geraete::MausTreiber},
     // KB_MODE_STATIC statt eines undokumentierten "Aus"-Modusbytes: ausserhalb belegter
     // Werte wird nicht geschrieben (Projektregel 2). Ob Helligkeit 0 die Tastatur wirklich
     // dunkel schaltet, sagt das Zuruecklesen - nicht diese Zeile.
     {"tastatur", "EVision-Tastatur", L"Tastatur", L"EVision Keyboard", L"Keyboard mode ",
-     &Lichtstand::enableKeyboard, &Anwendebefund::tastatur, true, &Lichtstand::kbMode, KB_MODE_STATIC, &Geraete::TastaturTreiber},
+     true, &Lichtstand::kbMode, KB_MODE_STATIC, &Geraete::TastaturTreiber},
     {"kante", "Tastatur-Kante", L"Edge", L"EVision Edge", L"Edge LEDs",
-     &Lichtstand::enableEdge, &Anwendebefund::kante, true, &Lichtstand::edgeMode, EDGE_MODE_OFF, &Geraete::KanteTreiber},
+     true, &Lichtstand::edgeMode, EDGE_MODE_OFF, &Geraete::KanteTreiber},
     {"ram", "G.Skill RAM", L"G.Skill RAM", L"G.Skill RAM", L"G.Skill RAM",
-     &Lichtstand::enableRAM, &Anwendebefund::ram, false, nullptr, 0, &Geraete::RamTreiber},
+     false, nullptr, 0, &Geraete::RamTreiber},
 };
 
 // Vorbelegung: jedes gewaehlte Geraet traegt "wert", jedes andere NichtGewaehlt.
 static Anwendebefund Vorgabe(const Lichtstand& st, Ergebnis wert) {
     Anwendebefund b;
-    for (const auto& t : Geraete::teile) b.*t.erg = st.*t.an ? wert : Ergebnis::NichtGewaehlt;
+    for (int i = 0; i < kTeile; i++) b.von[i] = st.wahl.An(Geraete::teile[i].id) ? wert : Ergebnis::NichtGewaehlt;
     return b;
 }
 static bool Gut(Ergebnis e) { return e == Ergebnis::Bestaetigt || e == Ergebnis::Gesendet; }
@@ -160,9 +160,9 @@ void Geraete::ApplyColors(const Lichtstand& st) {
     // Skip hardware communication in dry-run mode
     if (dryRun) {
         for (const auto& t : teile) {
-            if (!(st.*t.an)) continue;
+            if (!st.wahl.An(t.id)) continue;
             std::wstring zeile = std::wstring(L"[DRY] ") + t.probeAlle;
-            if (t.an == &Lichtstand::enableKeyboard) zeile += std::to_wstring(st.kbMode);
+            if (t.modus == &Lichtstand::kbMode) zeile += std::to_wstring(st.kbMode);
             Melde((zeile + L": skipped").c_str());
         }
         Melde(L"=== DRY RUN Complete ===");
@@ -187,9 +187,9 @@ void Geraete::ApplyColors(const Lichtstand& st) {
         // the device.
         std::wstring nichtVerifiziert, fehlgeschlagen;
         for (const auto& t : teile) {
-            if (!(st.*t.an)) continue;
+            if (!st.wahl.An(t.id)) continue;
             const Ergebnis e = Schreibe(t, Leuchte(t, st));
-            befund.*t.erg = e;
+            befund.von[&t - teile] = e;
             if (Gut(e)) continue;
             std::wstring& namen = t.ruecklesbar ? nichtVerifiziert : fehlgeschlagen;
             namen += (namen.empty() ? L"" : L", ") + std::wstring(t.kurz);
@@ -268,9 +268,9 @@ bool Geraete::ApplyLightsOff(const Lichtstand& st, int lockTimeoutMs) {
         hid_init();
 
         for (const auto& t : teile) {
-            if (!(st.*t.an)) continue;
+            if (!st.wahl.An(t.id)) continue;
             const Ergebnis e = Schreibe(t, Dunkel(t, st));
-            befund.*t.erg = e;
+            befund.von[&t - teile] = e;
             if (!t.ruecklesbar) {
                 unverifiedTried++;
                 if (Gut(e)) unverifiedAcked++;

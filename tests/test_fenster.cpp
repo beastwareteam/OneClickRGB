@@ -18,7 +18,7 @@ static int g_n = 0, g_rot = 0;
 #define CHECK(b) do { g_n++; if (!(b)) { g_rot++; printf("  FEHLER Zeile %d: %s\n", __LINE__, #b); } } while (0)
 
 static void Spiegel() {
-    Lichtstand st; st.red = 1; st.green = 2; st.blue = 255; st.brightness = 3; st.speed = 1; st.enableMouse = false;
+    Lichtstand st; st.red = 1; st.green = 2; st.blue = 255; st.brightness = 3; st.speed = 1; st.wahl.Setze("maus", false);
     st.kbMode = KB_MODE_RAINBOW;
     json a = spiegel::Setzen(st, true);
     CHECK(a["farbe"] == "#0102FF"); CHECK(a["helligkeit"] == 3); CHECK(a["tempo"] == 1); CHECK(a["einschalten"] == true);
@@ -32,7 +32,7 @@ static void Spiegel() {
     Lichtstand r; bool aus = false;
     CHECK(spiegel::Uebernimm(a, r, aus)); CHECK(aus);
     CHECK(r.red == 1 && r.green == 2 && r.blue == 255 && r.brightness == 3 && r.speed == 1);
-    CHECK(r.kbMode == KB_MODE_RAINBOW); CHECK(r.edgeMode == st.edgeMode); CHECK(!r.enableMouse); CHECK(r.enableAura);
+    CHECK(r.kbMode == KB_MODE_RAINBOW); CHECK(r.edgeMode == st.edgeMode); CHECK(!r.wahl.An("maus")); CHECK(r.wahl.An("aura"));
 
     // Eine kaputte Antwort aendert nichts, auch nicht halb.
     for (const char* feld : {"farbe", "helligkeit", "tempo", "tastatur", "kante", "an", "aus"}) {
@@ -42,6 +42,27 @@ static void Spiegel() {
     }
     json k = a; k["farbe"] = "rot"; CHECK(!spiegel::Uebernimm(k, r, aus));
     CHECK(!spiegel::Uebernimm(json::object(), r, aus));
+
+    // Das Fenster nennt danach genau die Geraete, die der Dienst nennt.
+    k = a; k["an"] = { {"maus", false}, {"luefter", true} };
+    CHECK(spiegel::Uebernimm(k, r, aus)); CHECK(spiegel::Setzen(r, true)["an"] == k["an"]);
+    k["an"]["luefter"] = 1; CHECK(!spiegel::Uebernimm(k, r, aus));
+}
+
+// config.json: die alten Schluessel bleiben, damit eine aeltere Fassung die Datei weiter liest.
+static void Auswahldatei() {
+    const std::wstring p = L"auswahl.test.json";
+    RGBConfig a, b;
+    a.wahl.Setze("ram", false); a.Save(p);
+    json d; { std::ifstream f(p); d = json::parse(f); }
+    CHECK(d["enableRAM"] == false && d["enableAura"] == true && d["enableMouse"] == true && d["enableKeyboard"] == true && d["enableEdge"] == true);
+    CHECK(!d.contains("geraete"));
+    b.Load(p); CHECK(!b.wahl.An("ram")); CHECK(b.wahl.An("kante")); CHECK(b.wahl.An("noch_nie_gehoert"));
+    a.wahl.Setze("luefter", false); a.Save(p);
+    { std::ifstream f(p); d = json::parse(f); } CHECK(d["geraete"] == json({ {"luefter", false} }));
+    d.erase("enableMouse"); d["geraete"]["uhr"] = "ja"; { std::ofstream f(p); f << d; }
+    RGBConfig c; c.Load(p); CHECK(!c.wahl.An("luefter")); CHECK(!c.wahl.An("ram")); CHECK(c.wahl.An("maus")); CHECK(!c.wahl.von.count("uhr"));
+    DeleteFileW(p.c_str());
 }
 
 static json Kanaele() {
@@ -249,7 +270,7 @@ static void Erkennung() {
 }
 
 int main() {
-    Ablage(); Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde(); Erkennung();
+    Ablage(); Spiegel(); Auswahldatei(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde(); Erkennung();
     printf(g_rot ? "FEHLER  Fensterteile: %d Pruefungen, %d falsch\n" : "OK      Fensterteile: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;
 }
