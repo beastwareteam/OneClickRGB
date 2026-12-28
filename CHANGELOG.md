@@ -3,6 +3,24 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.3.0] - 2026-12-28
+
+### Neu
+
+- Das Fenster zeigt nur noch die Geräte, die im Rechner stecken, in der Auswahl und beim Abstimmen. Der Hinweis über dem
+  Kästchen nennt das Modell. Lässt sich etwas nicht lesen, bleibt das Gerät stehen. Wer später etwas einsteckt, klickt
+  „Hardware erkennen“, oder es erscheint mit der nächsten Farbe von selbst.
+- Dienst: `stand` nennt mit `da`, was vorhanden ist, `geraete` dazu `modell` und `kennung`. Alles Bisherige bleibt.
+
+### Geändert
+
+- Innen: Die Auswahl läuft über den Namen des Geräts statt über fünf feste Felder. `config.json` und Profile behalten ihre
+  Schlüssel; 4.2.0 liest sie weiter.
+
+### Behoben
+
+- Startete der Dienst schnell neu, konnte das Fenster den alten Stand für aktuell halten.
+
 ## [4.2.2] - 2026-12-28
 
 ### Behoben

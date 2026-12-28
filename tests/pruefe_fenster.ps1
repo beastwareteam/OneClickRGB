@@ -23,6 +23,8 @@ public static class F {
     [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
     [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr h, uint n);
     [DllImport("user32")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32")] public static extern int GetWindowLongW(IntPtr h, int n);
+    [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, int[] r);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
@@ -38,7 +40,8 @@ function Stand { Dienst '"befehl":"stand"' }
 function Klick($id, $code = 0) { $null = [F]::PostMessageW($script:h, 0x111, [IntPtr]($id + $code * 65536), [IntPtr]::Zero) }
 function Hex { [F]::Text([F]::GetDlgItem($script:h, 1003)) }
 function Regler($id, $wert) { $s = [F]::GetDlgItem($script:h, $id); $null = [F]::SendMessageW($s, 0x405, [IntPtr]1, [IntPtr]$wert); $null = [F]::PostMessageW($script:h, 0x114, [IntPtr]4, $s) }
-function StarteDienst { Start-Process $dienst '--dry-run' -WorkingDirectory $ort -PassThru }
+function StarteDienst($dazu = '') { Start-Process $dienst "--dry-run $dazu" -WorkingDirectory $ort -PassThru }
+function Kaesten { (1030..1035 | Where-Object { [F]::GetWindowLongW([F]::GetDlgItem($script:h, $_), -16) -band 0x10000000 }) -join ' ' }   # WS_VISIBLE: das Fenster selbst ist versteckt
 
 $ort = Join-Path ([IO.Path]::GetTempPath()) ('ocrgb_fenster_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $ort | Out-Null
@@ -140,8 +143,27 @@ try {
     $null = Dienst '"befehl":"beenden"'; $null = $d.WaitForExit(5000)
     Pruefe 'merkt, dass der Dienst fehlt' (Bis { -not [F]::Text($h).Contains($gruen) })
     Klick 1101; Start-Sleep -Milliseconds 2500   # lang genug fuer vergebliche Versuche; nicht Blau, damit startet der Dienst
-    $d = StarteDienst
+    Pruefe 'ohne Nachricht stehen alle Geraete da' ((Kaesten) -eq '1030 1031 1032 1033 1034') (Kaesten)
+    $d = StarteDienst '--ohne=maus,ram'
     Pruefe 'der Wunsch wartet auf den Dienst' (Bis { (Stand).farbe -eq '#FF0000' } 9000)
+
+    # Was nicht im Rechner steckt, verschwindet aus der Auswahl; der Rest rueckt auf, seine Wahl bleibt.
+    Pruefe 'fehlende Geraete verschwinden' (Bis { (Kaesten) -eq '1030 1032 1034' }) (Kaesten)
+    function Links($id) { $r = New-Object int[] 4; $null = [F]::GetWindowRect([F]::GetDlgItem($h, $id), $r); $r[0] }
+    Pruefe 'ohne Luecke' ((Links 1032) - (Links 1030) -eq 120 -and (Links 1034) - (Links 1032) -eq 120)
+    Pruefe 'gewaehlt bleibt gewaehlt' ((Stand).an.maus -and (Stand).an.ram)
+    Klick 1115; $null = Bis { ($script:a = AbstFenster) -ne [IntPtr]::Zero }
+    Pruefe 'auch beim Abstimmen fehlen sie' ([int][F]::SendMessageW([F]::GetDlgItem($a, 6400), 0x146, [IntPtr]::Zero, [IntPtr]::Zero) -eq 6)
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6422, [IntPtr]::Zero); $null = Bis { -not [F]::IsWindow($a) }
+    $null = Dienst '"befehl":"beenden"'; $null = $d.WaitForExit(5000)   # gleich weiter: das Fenster hat die Luecke vielleicht nie bemerkt
+    $d = StarteDienst '--ohne=aura,maus,tastatur,kante,ram'
+    Pruefe 'ganz ohne Geraete steht dort ein Satz' (Bis { (Kaesten) -eq '1035' } 9000) (Kaesten)
+    Klick 1115; $null = Bis { ($script:a = AbstFenster) -ne [IntPtr]::Zero }; Zug 6411 3; $null = [F]::PostMessageW($a, 0x111, [IntPtr]6420, [IntPtr]::Zero); Start-Sleep -Milliseconds 600
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6422, [IntPtr]::Zero); Pruefe 'Abstimmen ohne Geraete schadet nicht' ((Bis { -not [F]::IsWindow($a) }) -and -not $f.HasExited)
+    $null = Dienst '"befehl":"beenden"'; $null = $d.WaitForExit(5000); $null = Bis { -not [F]::Text($h).Contains($gruen) }
+    $d = StarteDienst
+    Pruefe 'und sie kommen wieder' (Bis { (Kaesten) -eq '1030 1031 1032 1033 1034' } 9000) (Kaesten)
+    Klick 1101; $null = Bis { (Stand).farbe -eq '#FF0000' }
 
     $null = $f.Handle   # ohne ihn gibt es nachher keinen Ausgangswert
     $u = [Diagnostics.Stopwatch]::StartNew(); Klick 3000

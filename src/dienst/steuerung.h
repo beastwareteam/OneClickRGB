@@ -22,6 +22,7 @@ public:
         std::wstring frueher = RGBConfig::Frueher();   // von hier einmal uebernommen
         unsigned abstandMs = 250;    // Mindestabstand zweier Anwendungen
         size_t   zeilen    = 100;    // so viele Meldungen bleiben abrufbar
+        std::string ohne;            // nur im Probelauf: diese Geraete gelten als nicht da, durch Komma getrennt
         std::function<erkennung::Bestand()> lies = erkennung::Lies;   // was im Rechner steckt; Tests geben etwas vor
     };
 
@@ -60,6 +61,8 @@ private:
     unsigned long long Wuensche();  // Aufrufer haelt m_
     bool Erlaubt();
     void Geaendert();               // Aufrufer haelt m_
+    void Sieh(const erkennung::Bestand& b, const std::vector<erkennung::Fund>& funde);   // Aufrufer haelt m_
+    void Gefunden(const Anwendebefund& b);   // Aufrufer haelt m_
     void Speichere(std::unique_lock<std::mutex>& l);
     void Notiere(const wchar_t* text);
     std::wstring Datei() const { return opt_.ordner + L"\\config.json"; }
@@ -75,6 +78,7 @@ private:
     Lichtstand              stand_;
     Anwendebefund           befund_;
     AsusHardwareConfig      board_;
+    erkennung::Anwesend     da_[kTeile];          // im Probelauf bleibt alles unbekannt
     std::vector<kblayout::Key> tasten_;   // zuletzt vom Geraet gelesen
     unsigned long long      wunsch_ = 0, fertig_ = 0, aenderung_ = 0;
     ULONGLONG               zuletzt_ = 0;

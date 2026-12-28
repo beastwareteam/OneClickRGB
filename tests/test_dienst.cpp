@@ -535,6 +535,52 @@ static void Erkennung() {
     CHECK(!erkennung::LiesSmbios(d.data(), 20, x));     // Laenge groesser als die Daten
 }
 
+static json Eines(Steuerung& s, const char* id) {
+    const json r = Tu(s, "\"befehl\":\"geraete\"");
+    for (const auto& g : r["geraete"]) if (g["id"] == id) return g;
+    return json::object();
+}
+// Was wirklich im Rechner steckt: beim Start gelesen, durch Erfolg belegt, beim Erkennen neu.
+static void Anwesenheit() {
+    static erkennung::Bestand b;
+    b = {}; b.boardHersteller = "ASUSTeK COMPUTER INC."; b.boardName = "Z790-H";
+    b.usb = { {0x0B05, 0x19AF, 0xFF72, 0xA1, "AsusTek", "AURA"}, {0x3299, 0x4E9F, 0xFF1C, 0x92, "", "Gaming Keyboard"} };
+    b.ram = { {"Kingston", "KF560", 0x22} };
+    auto o = Optionen(); o.lies = [] { return b; };
+    Anfang(); aufz::maus.da = false; Steuerung s(o); s.Start();
+    json r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\"");
+    CHECK(r["da"] == json({ {"aura", true}, {"maus", false}, {"tastatur", true}, {"kante", true}, {"ram", false} }));
+    json g = Eines(s, "aura"); CHECK(g["da"] == true); CHECK(g["modell"] == "ASUS Z790-H"); CHECK(g["kennung"] == "0B05:19AF"); CHECK(g["name"] == "ASUS Aura");
+    g = Eines(s, "kante"); CHECK(g["modell"] == "EVision Gaming Keyboard"); CHECK(g["kennung"] == "3299:4E9F");
+    g = Eines(s, "maus"); CHECK(g["da"] == false); CHECK(g["modell"].is_null()); CHECK(g["kennung"].is_null()); CHECK(g["ergebnis"] == "fehler");
+
+    // Eingesteckt und beschrieben: sie ist da, auch ohne neues Nachsehen. Eine Farbe spaeter aendert sich daran nichts.
+    const auto nummer = [&] { return Tu(s, "\"befehl\":\"stand\"")["nummer"].get<unsigned long long>(); };
+    auto n = nummer(); aufz::maus.da = true;
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"farbe\":\"#010203\"");
+    CHECK(r["gesendet"] == true); r = Tu(s, "\"befehl\":\"stand\""); CHECK(r["da"]["maus"] == true); CHECK(r["da"]["ram"] == false); CHECK(nummer() > n);
+
+    // Abgezogen: das naechste Nachsehen merkt es. Ein altes "gesendet" holt sie nicht zurueck.
+    n = nummer(); Tu(s, "\"befehl\":\"erkennen\""); CHECK(Tu(s, "\"befehl\":\"stand\"")["da"]["maus"] == false); CHECK(nummer() > n);
+    n = nummer(); Tu(s, "\"befehl\":\"erkennen\""); CHECK(nummer() == n);
+    Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"farbe\":\"#010203\""); CHECK(Tu(s, "\"befehl\":\"stand\"")["da"]["maus"] == false);
+
+    // Nicht lesbar ist UNBEKANNT, nicht "fehlt".
+    b = {}; b.nichtGelesen = {"usb", "ram"}; Tu(s, "\"befehl\":\"erkennen\"");
+    r = Tu(s, "\"befehl\":\"stand\"")["da"]; for (const char* id : {"aura", "maus", "tastatur", "kante", "ram"}) CHECK(r[id].is_null());
+    b.nichtGelesen = {"ram"}; Tu(s, "\"befehl\":\"erkennen\""); r = Tu(s, "\"befehl\":\"stand\"")["da"];
+    CHECK(r["ram"].is_null()); CHECK(r["kante"] == false); CHECK(r["aura"] == false);
+
+    // Im Probelauf wird beim Start nicht gelesen; dort bleibt alles unbekannt, auch nach dem Erkennen.
+    auto p = Optionen(0, true); bool gelesen = false; p.lies = [&] { gelesen = true; return b; };
+    Steuerung t(p); t.Start(); Tu(t, "\"befehl\":\"anwenden\""); CHECK(!gelesen); Tu(t, "\"befehl\":\"erkennen\""); CHECK(gelesen);
+    r = Tu(t, "\"befehl\":\"stand\""); for (const auto& x : r["da"]) CHECK(x.is_null());
+    CHECK(r["da"].size() == 5);
+
+    // Ein neu gestarteter Dienst faengt nicht bei einer Nummer an, die ein Fenster schon kennt.
+    n = nummer(); std::this_thread::sleep_for(std::chrono::milliseconds(50)); Steuerung u(o); u.Start(); CHECK(Tu(u, "\"befehl\":\"stand\"")["nummer"].get<unsigned long long>() > n);
+}
+
 // Ein Geraet mit drei Zonen; die zweite lehnt ab.
 struct Muster : treiber::Treiber {
     explicit Muster(bool da) : Treiber(nullptr), da(da) {}
@@ -567,7 +613,7 @@ static void Ablauf() {
 
 int main() {
     Ablauf(); Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); TastaturStumm(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
-    Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer(); Erkennung();
+    Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer(); Erkennung(); Anwesenheit();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;

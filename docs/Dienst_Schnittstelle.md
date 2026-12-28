@@ -19,7 +19,7 @@ Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `too
 | Befehl | Wirkung |
 |---|---|
 | `stand` | aktueller Lichtstand und Ergebnis der letzten Anwendung |
-| `geraete` | Geräte und die Namen der möglichen Effekte |
+| `geraete` | Geräte, was von ihnen im Rechner steckt (siehe unten), und die Namen der möglichen Effekte |
 | `setzen` | ändert, was angegeben ist, und wendet es an |
 | `aus` | merkt sich den Stand und schaltet dunkel |
 | `zurueck` | stellt den Stand vor `aus` wieder her |
@@ -87,10 +87,23 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 
     {"v":1,"befehl":"setzen","farbe":"#0022FF"}
 
-    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.2.2",
+    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.3.0",
      "farbe":"#0022FF","helligkeit":4,"tempo":2,"tastatur":"static","kante":"static",
      "an":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
+     "da":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
      "ergebnis":{"aura":"gesendet","maus":"gesendet","tastatur":"bestaetigt","kante":"bestaetigt","ram":"gesendet"}}
+
+## Was `da` bedeutet
+
+`stand` nennt je Gerät, ob es im Rechner steckt; `geraete` dazu `modell` und `kennung`, wie sie sich melden.
+
+| Wert | Bedeutung |
+|---|---|
+| `true` | gefunden, oder es hat eine Farbe angenommen. Beim Arbeitsspeicher heißt es: passende Riegel; ob sie leuchten, sagt `ergebnis` |
+| `false` | nicht gefunden. Geschrieben wird trotzdem, wenn es in `an` gewählt ist; gelingt das, wird daraus `true` |
+| `null` | unbekannt: nicht lesbar, oder der Dienst läuft mit `--dry-run` |
+
+Nachgesehen wird beim Start des Dienstes und bei `erkennen`. Ändert sich etwas, steigt `nummer`.
 
 ## Was `ergebnis` bedeutet
 
@@ -105,7 +118,8 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 | `unbekannt` | noch nichts angewendet, oder ein Kanal wurde nur gemerkt; das nächste `setzen` schreibt neu |
 
 `angewendet: false` heißt: Es war nichts zu tun, oder die Beleuchtung ist ausgeschaltet. `offen: true` heißt: Eine
-Anwendung läuft noch. `nummer` steigt mit jeder Änderung: ist sie gleich geblieben, hat niemand etwas verstellt.
+Anwendung läuft noch. `nummer` steigt mit jeder Änderung: ist sie gleich geblieben, hat niemand etwas verstellt. Nach
+einem Neustart des Dienstes beginnt sie höher als zuvor.
 
 ## Fehler
 

@@ -1,4 +1,4 @@
-OneClickRGB v4.2.2
+OneClickRGB v4.3.0
 ==================
 
 INHALT

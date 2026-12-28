@@ -28,6 +28,9 @@ template <size_t N> std::string Wort(const Name (&t)[N], uint8_t w) {
     char b[8]; snprintf(b, sizeof(b), "0x%02X", w); return b;
 }
 
+json Da(int da) { return da < 0 ? json() : json(da == 1); }          // null: UNBEKANNT
+json Oder(const std::string& s) { return s.empty() ? json() : json(s); }
+
 struct Abweisung { const char* fehler; std::string text; };
 
 [[noreturn]] void Weise(const char* fehler, const std::string& text) { throw Abweisung{fehler, text}; }
@@ -111,6 +114,7 @@ Steuerung::Steuerung(Optionen o)
     geraete_.trockenlauf = o.trocken;
     marken_ = kMarkenMax;
     markenZeit_ = GetTickCount64();
+    aenderung_ = markenZeit_;   // nach einem Neustart hoeher als zuvor: sonst haelt ein Fenster den alten Stand fuer aktuell
 }
 
 Steuerung::~Steuerung() {
@@ -126,8 +130,13 @@ void Steuerung::Start() {
         else { cfg_.Load(opt_.frueher); cfg_.Save(Datei()); }
     }
     if (!opt_.trocken) {
-        geraete_.ramFremd = erkennung::RamFremd(opt_.lies());
+        const erkennung::Bestand b = opt_.lies();
+        geraete_.ramFremd = erkennung::RamFremd(b);
+        { std::lock_guard<std::mutex> l(m_); Sieh(b, erkennung::Ordne(b)); }
         geraete_.InitAsusHardware();
+    } else if (!opt_.ohne.empty()) {
+        std::lock_guard<std::mutex> l(m_);
+        for (int i = 0; i < kTeile; i++) da_[i].da = ("," + opt_.ohne + ",").find(std::string(",") + Geraete::teile[i].id + ",") == std::string::npos;
     }
     board_ = geraete_.asus;
     {
@@ -138,6 +147,26 @@ void Steuerung::Start() {
         Wuensche();
     }
     arbeiter_ = std::thread([this] { Schleife(); });
+}
+
+void Steuerung::Sieh(const erkennung::Bestand& b, const std::vector<erkennung::Fund>& funde) {
+    bool anders = false;
+    for (int i = 0; i < kTeile; i++) {
+        const erkennung::Anwesend neu = erkennung::Suche(b, funde, Geraete::teile[i].id);
+        anders = anders || !(neu == da_[i]);
+        da_[i] = neu;
+    }
+    if (anders) ++aenderung_;   // damit nachfragt, wer die Liste zeigt; zu speichern gibt es nichts
+}
+
+// Wer eine Farbe annimmt, ist da, auch wenn er beim Nachsehen noch nicht steckte.
+void Steuerung::Gefunden(const Anwendebefund& b) {
+    for (int i = 0; i < kTeile; i++) {
+        const Ergebnis e = b.von[i];
+        if (da_[i].da == 1 || (e != Ergebnis::Bestaetigt && e != Ergebnis::Abweichung && e != Ergebnis::Gesendet)) continue;
+        da_[i].da = 1;
+        ++aenderung_;
+    }
 }
 
 unsigned long long Steuerung::Wuensche() {
@@ -178,6 +207,7 @@ void Steuerung::Schleife() {
 
         l.lock();
         befund_  = geraete_.befund;
+        Gefunden(befund_);
         board_   = geraete_.asus;
         fertig_  = gen;
         zuletzt_ = GetTickCount64();
@@ -280,16 +310,17 @@ std::string Steuerung::Antworte(const std::string& anfrage) {
 }
 
 json Steuerung::Stand() {
-    json an, erg;
+    json an, erg, da;
     for (int i = 0; i < kTeile; i++) {
         const char* id = Geraete::teile[i].id;
         an[id] = stand_.wahl.An(id);
         erg[id] = Wort(befund_.von[i]);
+        da[id] = Da(da_[i].da);
     }
     return { {"version", OCRGB_VERSION_TEXT}, {"trocken", opt_.trocken}, {"aus", cfg_.lightsOff},
              {"farbe", namen::Farbe(stand_.red, stand_.green, stand_.blue)}, {"helligkeit", stand_.brightness}, {"tempo", stand_.speed},
              {"tastatur", Wort(kTastatur, stand_.kbMode)}, {"kante", Wort(kKante, stand_.edgeMode)},
-             {"an", an}, {"ergebnis", erg}, {"offen", wunsch_ > fertig_},
+             {"an", an}, {"da", da}, {"ergebnis", erg}, {"offen", wunsch_ > fertig_},
              {"thema", cfg_.thema.empty() ? json() : json(cfg_.thema)}, {"nummer", aenderung_} };
 }
 
@@ -297,7 +328,8 @@ json Steuerung::Liste() {
     json l = json::array();
     for (int i = 0; i < kTeile; i++) {
         const Teil& t = Geraete::teile[i];
-        l.push_back({ {"id", t.id}, {"name", t.name}, {"an", stand_.wahl.An(t.id)},
+        l.push_back({ {"id", t.id}, {"name", t.name}, {"da", Da(da_[i].da)}, {"modell", Oder(da_[i].modell)},
+                      {"kennung", Oder(da_[i].kennung)}, {"an", stand_.wahl.An(t.id)},
                       {"ruecklesbar", t.ruecklesbar}, {"ergebnis", Wort(befund_.von[i])} });
     }
     json kb = json::array(), ka = json::array();
@@ -468,6 +500,7 @@ json Steuerung::Abstimmen(const json& a) {
         l.lock();
         const Ergebnis e = geraete_.befund.von[stelle];
         befund_.von[stelle] = e;
+        Gefunden(geraete_.befund);   // die uebrigen stehen dort auf "nicht gewaehlt"
         gesendet = e == Ergebnis::Gesendet || e == Ergebnis::Bestaetigt || e == Ergebnis::Abweichung;
     } else if (an) befund_.von[stelle] = Ergebnis::Unbekannt;
     Speichere(l);
@@ -593,6 +626,7 @@ json Steuerung::Erkennen() {
     }
     const auto funde = erkennung::Ordne(b);
     l.lock();
+    if (!opt_.trocken) Sieh(b, funde);
     static const char* const stand[] = { "gesteuert", "windows", "marke", "offen" };
     json f = json::array();
     for (const auto& x : funde) {

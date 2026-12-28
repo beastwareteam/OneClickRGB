@@ -45,6 +45,14 @@ struct Fund {
 Bestand           Lies();
 std::vector<Fund> Ordne(const Bestand& b);
 
+// Steckt das Geraet mit diesem Namen in der Schnittstelle im Rechner?
+struct Anwesend {
+    int         da = -1;         // 1 ja, 0 nein, -1 UNBEKANNT: die Quelle war nicht lesbar
+    std::string modell, kennung; // leer, solange unbekannt
+    bool operator==(const Anwesend& a) const { return da == a.da && modell == a.modell && kennung == a.kennung; }
+};
+Anwesend Suche(const Bestand& b, const std::vector<Fund>& funde, const std::string& geraet);
+
 // true: die Riegel sind bekannt, und keiner davon ist einer, den der Treiber kennt.
 // Nicht lesbar ist nicht fremd.
 bool RamFremd(const Bestand& b);

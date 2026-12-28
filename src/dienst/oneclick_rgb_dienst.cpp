@@ -5,7 +5,8 @@
  * (docs\Dienst_Schnittstelle.md).
  *
  *   --dry-run   nichts geht an Geraete, nichts wird gespeichert; eigene Pipe
- *               "OneClickRGB_Probe", damit er neben einem echten Dienst laeuft
+ *               "OneClickRGB_Probe", damit er neben einem echten Dienst laeuft.
+ *               Dazu --ohne=maus,ram: diese Geraete meldet er als nicht vorhanden
  *
 *   --einrichten [--fuer=<SID>]   legt die geplante Aufgabe an, die ihn aus diesem
  *               Ordner startet, und startet sie; --entfernen macht das rueckgaengig,
@@ -114,6 +115,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     Steuerung::Optionen o;
     o.trocken = trocken;
     o.dateien = !trocken;
+    if (trocken) o.ohne = cli::Find(lpCmdLine, "--ohne").value;
     o.ordner = daten;
     Steuerung steuerung(o);
     g_steuerung = &steuerung;

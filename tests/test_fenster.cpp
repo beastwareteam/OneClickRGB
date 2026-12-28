@@ -49,6 +49,16 @@ static void Spiegel() {
     k["an"]["luefter"] = 1; CHECK(!spiegel::Uebernimm(k, r, aus));
 }
 
+// Nur ein klares Nein blendet ein Geraet aus.
+static void Anwesenheit() {
+    json g = { {"geraete", { { {"id", "maus"}, {"da", false}, {"modell", nullptr} }, { {"id", "aura"}, {"da", true}, {"modell", "ASUS Z790-H"} },
+                             { {"id", "ram"}, {"da", nullptr}, {"modell", nullptr} }, { {"id", "kante"} } }} };
+    auto l = spiegel::Anwesende(g);
+    CHECK(l.size() == 4); CHECK(!l["maus"].zeigen); CHECK(l["aura"].zeigen && l["aura"].modell == "ASUS Z790-H");
+    CHECK(l["ram"].zeigen && l["ram"].modell.empty()); CHECK(l["kante"].zeigen);
+    g["geraete"][3].erase("id"); CHECK(spiegel::Anwesende(g).empty()); CHECK(spiegel::Anwesende(json::object()).empty());
+}
+
 // config.json: die alten Schluessel bleiben, damit eine aeltere Fassung die Datei weiter liest.
 static void Auswahldatei() {
     const std::wstring p = L"auswahl.test.json";
@@ -270,7 +280,7 @@ static void Erkennung() {
 }
 
 int main() {
-    Ablage(); Spiegel(); Auswahldatei(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde(); Erkennung();
+    Ablage(); Spiegel(); Auswahldatei(); Anwesenheit(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde(); Erkennung();
     printf(g_rot ? "FEHLER  Fensterteile: %d Pruefungen, %d falsch\n" : "OK      Fensterteile: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;
 }

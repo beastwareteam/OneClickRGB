@@ -37,6 +37,24 @@ inline bool Uebernimm(const json& s, Lichtstand& st, bool& aus) {
     }
 }
 
+// Was "geraete" ueber die Anwesenheit sagt. Nur ein klares Nein blendet aus: ein Dienst vor
+// 4.3.0 nennt nichts, und nicht lesbar ist nicht "fehlt".
+struct Anwesend { bool zeigen = true; std::string modell; };
+inline std::map<std::string, Anwesend> Anwesende(const json& antwort) {
+    std::map<std::string, Anwesend> l;
+    try {
+        for (const json& g : antwort.at("geraete")) {
+            Anwesend a;
+            a.zeigen = !(g.contains("da") && g["da"] == false);
+            if (g.contains("modell") && g["modell"].is_string()) a.modell = g["modell"].get<std::string>();
+            l[g.at("id").get<std::string>()] = a;
+        }
+    } catch (const std::exception&) {
+        l.clear();
+    }
+    return l;
+}
+
 // Uebernimmt "einstellungen" in die Felder, aus denen die Dialoge lesen.
 inline bool Uebernimm(const json& e, RGBConfig& cfg, AsusHardwareConfig& board) {
     try {

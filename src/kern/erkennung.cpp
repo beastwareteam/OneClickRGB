@@ -249,6 +249,19 @@ std::vector<Fund> Ordne(const Bestand& b) {
     return l;
 }
 
+Anwesend Suche(const Bestand& b, const std::vector<Fund>& funde, const std::string& geraet) {
+    // Die Lichtkante ist ein Teil der Tastatur und meldet sich nicht selbst.
+    const std::string wer = geraet == "kante" ? "tastatur" : geraet;
+    for (const auto& f : funde) {
+        if (wer != f.geraet) continue;
+        const bool mitMarke = f.name.compare(0, f.marke.size(), f.marke) != 0;
+        return { 1, Sauber(mitMarke ? f.marke + " " + f.name : f.name), f.kennung };
+    }
+    const char* quelle = wer == "ram" ? "ram" : "usb";
+    const bool blind = std::find(b.nichtGelesen.begin(), b.nichtGelesen.end(), quelle) != b.nichtGelesen.end();
+    return { blind ? -1 : 0, "", "" };
+}
+
 bool RamFremd(const Bestand& b) {
     if (b.ram.empty()) return false;
     for (const auto& f : Ordne(b)) if (!strcmp(f.geraet, "ram")) return false;

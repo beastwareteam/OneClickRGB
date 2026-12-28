@@ -331,6 +331,7 @@ static void UpdateHoverFlag(HWND hWnd, bool& flag) {
 #define ID_CHECK_KEYBOARD 1032
 #define ID_CHECK_RAM 1033
 #define ID_CHECK_EDGE 1034
+#define ID_STATIC_KEINS 1035
 #define ID_CHECK_AUTOSTART 1040
 #define ID_CHECK_MINIMIZE_TRAY 1041
 #define ID_CHECK_AUTO_APPLY 1042
@@ -1090,14 +1091,18 @@ static void GibEinzelplatzFrei() {
 }
 
 // Eine Antwort des Dienstes auf dem Weg in den Fensterfaden.
-struct DienstStand { json stand, einstellungen; };
+struct DienstStand { json stand, einstellungen, geraete; };   // geraete: null, solange sich dort nichts tut
 
 // Die Auswahlkaestchen, von links nach rechts.
+static const int KASTEN_SCHRITT = 120;
 struct Kasten { const char* id; int nr; const wchar_t* text; HWND h; };
 static Kasten g_kaesten[] = {
     {"aura", ID_CHECK_AURA, L"Aura", NULL}, {"maus", ID_CHECK_MOUSE, L"Mouse", NULL}, {"tastatur", ID_CHECK_KEYBOARD, L"Keyboard", NULL},
     {"ram", ID_CHECK_RAM, L"RAM", NULL}, {"kante", ID_CHECK_EDGE, L"Edge", NULL},
 };
+static std::map<std::string, spiegel::Anwesend> g_anwesend;   // leer: der Dienst hat noch nichts gesagt
+static bool Zeigen(const std::string& id) { const auto i = g_anwesend.find(id); return i == g_anwesend.end() || i->second.zeigen; }
+
 static void HakeKaesten() {
     for (const auto& k : g_kaesten)
         if (k.h) SendMessage(k.h, BM_SETCHECK, g_state.wahl.An(k.id) ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -1129,7 +1134,15 @@ static void HoleMeldungen() {
 }
 
 static void MeldeStand(json stand, bool eigen) {
-    DienstStand* d = new DienstStand{ std::move(stand), g_dienst.Frage({ {"befehl", "einstellungen"} }) };
+    // Beim Ziehen am Regler nicht jedes Mal mitfragen. Verwirft das Fenster eine eigene
+    // Antwort, kommt der Stand gleich noch einmal als fremder, dann mit der Liste.
+    static json da = "noch nie gefragt";
+    const json jetzt = stand.value("da", json());
+    DienstStand* d = new DienstStand{ std::move(stand), g_dienst.Frage({ {"befehl", "einstellungen"} }), nullptr };
+    if (!eigen || jetzt != da) {
+        d->geraete = g_dienst.Frage({ {"befehl", "geraete"} });
+        da = jetzt;
+    }
     if (!PostMessageW(g_state.hWnd, WM_APP_STAND, eigen, (LPARAM)d)) delete d;
 }
 
@@ -2676,12 +2689,12 @@ static void AbstFenster(HWND hWnd) {
     DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dunkel, sizeof(dunkel));
 
     auto& l = g_abst.geraete;
-    l.push_back({"maus", -1, &g_config.steelseries, L"Maus"});
-    l.push_back({"tastatur", -1, &g_config.keyboard, L"Tastatur"});
-    l.push_back({"kante", -1, &g_config.edge, L"Tastatur, Kante"});
-    l.push_back({"ram", -1, &g_config.ram[0], L"Arbeitsspeicher"});
-    l.push_back({"aura", -1, &g_config.aura[0], L"Mainboard, alle Kan\u00E4le"});
-    const int kanaele = g_asusHwConfig.valid ? (std::min)(g_asusHwConfig.numChannels, AURA_CONFIG_CHANNELS) : 3;
+    if (Zeigen("maus"))     l.push_back({"maus", -1, &g_config.steelseries, L"Maus"});
+    if (Zeigen("tastatur")) l.push_back({"tastatur", -1, &g_config.keyboard, L"Tastatur"});
+    if (Zeigen("kante"))    l.push_back({"kante", -1, &g_config.edge, L"Tastatur, Kante"});
+    if (Zeigen("ram"))      l.push_back({"ram", -1, &g_config.ram[0], L"Arbeitsspeicher"});
+    if (Zeigen("aura"))     l.push_back({"aura", -1, &g_config.aura[0], L"Mainboard, alle Kan\u00E4le"});
+    const int kanaele = !Zeigen("aura") ? 0 : g_asusHwConfig.valid ? (std::min)(g_asusHwConfig.numChannels, AURA_CONFIG_CHANNELS) : 3;
     for (int i = 0; i < kanaele; i++) {
         std::wstring n = L"Mainboard, Kanal " + std::to_wstring(i);
         if (g_asusHwConfig.valid && g_asusHwConfig.channels[i].name[0]) n += L" (" + Weit(g_asusHwConfig.channels[i].name) + L")";
@@ -4112,6 +4125,30 @@ void AddTooltip(HWND hTip, HWND hCtrl, const wchar_t* text) {
     SendMessage(hTip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
 }
 
+// Zeigt die Kaestchen der Geraete, die da sind, ohne Luecke nebeneinander; das Modell im Hinweis.
+static void OrdneKaesten() {
+    int n = 0;
+    for (const auto& k : g_kaesten) {
+        const bool da = Zeigen(k.id);
+        RECT r;
+        GetWindowRect(k.h, &r);
+        MapWindowPoints(NULL, g_state.hWnd, (POINT*)&r, 2);
+        InvalidateRect(g_state.hWnd, &r, TRUE);
+        if (da) SetWindowPos(k.h, NULL, MARGIN + GROUP_PADDING + KASTEN_SCHRITT * n++, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(k.h, da ? SW_SHOWNA : SW_HIDE);
+
+        const auto i = g_anwesend.find(k.id);
+        const std::wstring modell = i == g_anwesend.end() ? L"" : Weit(i->second.modell);
+        TOOLINFOW ti = {sizeof(ti)};
+        ti.uFlags = TTF_IDISHWND;
+        ti.hwnd = g_state.hWnd;
+        ti.uId = (UINT_PTR)k.h;
+        ti.lpszText = (LPWSTR)(modell.empty() ? k.text : modell.c_str());
+        SendMessage(g_state.hTooltip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&ti);
+    }
+    ShowWindow(GetDlgItem(g_state.hWnd, ID_STATIC_KEINS), n ? SW_HIDE : SW_SHOWNA);
+}
+
 //=============================================================================
 // BACKGROUND WATERMARK
 //=============================================================================
@@ -4419,10 +4456,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // Set the positioning step wider than the control width to prevent 
         // expanded client areas (from Modern UI glow) from overlapping.
         int ck_width = 105;
-        int ck_step = 120;
+        int ck_step = KASTEN_SCHRITT;
         for (int i = 0; i < (int)std::size(g_kaesten); i++)
             g_kaesten[i].h = CreateWindowW(L"BUTTON", g_kaesten[i].text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
                 gx + ck_step * i, gy, ck_width, 20, hWnd, (HMENU)(INT_PTR)g_kaesten[i].nr, hInst, NULL);
+        for (const auto& k : g_kaesten) AddTooltip(g_state.hTooltip, k.h, k.text);
+        CreateWindowW(L"STATIC", L"Kein steuerbares Ger\u00E4t gefunden. \u201EHardware erkennen\u201C zeigt, was im Rechner steckt.",
+            WS_CHILD, gx, gy + 2, innerAvailableW, 18, hWnd, (HMENU)ID_STATIC_KEINS, hInst, NULL);
         HakeKaesten();
 
         // Utility buttons (second row)
@@ -5190,6 +5230,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         static_cast<Lichtstand&>(g_state) = st;
         g_config.lightsOff = aus;
         if (!spiegel::Uebernimm(d->einstellungen, g_config, g_asusHwConfig)) LogDebug("[dienst] Einstellungen nicht lesbar");
+        if (d->geraete.is_object() && d->geraete["ok"] == true) { g_anwesend = spiegel::Anwesende(d->geraete); OrdneKaesten(); }
         g_nummer = d->stand.value("nummer", 0LL);
         UpdateAllControls();
         if (erster) {
