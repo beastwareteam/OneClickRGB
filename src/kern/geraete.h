@@ -314,6 +314,8 @@ private:
     // nurKanal >= 0: genau dieser Kanal, auch wenn er abgeschaltet ist.
     std::unique_ptr<treiber::Treiber> AuraTreiber(bool melden, int nurKanal);
     std::unique_ptr<treiber::Treiber> MausTreiber();
+    std::unique_ptr<treiber::Treiber> TastaturTreiber();
+    std::unique_ptr<treiber::Treiber> KanteTreiber();
     std::unique_ptr<treiber::Treiber> RamTreiber();
 
     void Melde(const wchar_t* text) { if (melde_) melde_(text); }
