@@ -21,8 +21,26 @@ int EVisionQuery(hid_device* dev, uint8_t cmd, uint16_t offset, const uint8_t* i
     while (bytes_read > 0 && buffer[0] != EVISION_V2_REPORT_ID && retries > 0);
     if (bytes_read != sizeof(buffer)) return -2;
     if (buffer[7] != 0) return -buffer[7];
-    if (odata && buffer[4] > 0) memcpy(odata, buffer + 8, buffer[4]);
+    // Nie mehr, als der Aufrufer bestellt hat, egal was das Geraet als Laenge nennt.
+    if (odata && buffer[4] > 0) memcpy(odata, buffer + 8, buffer[4] < size ? buffer[4] : size);
     return buffer[4];
+}
+
+// Wer nicht weiss, was im Speicher steht, schreibt nicht hinein. Bis v4.2.1 wurde nach
+// einer verlorenen Antwort trotzdem geschrieben: mit Nullen in den acht unbekannten Bytes
+// hinter dem Tastenblock, oder in Profil 0, obwohl ein anderes aktiv war.
+bool LiesSicher(hid_device* dev, uint16_t offset, uint8_t* out, uint8_t size) {
+    for (int versuch = 0; versuch < 3; versuch++) {
+        if (versuch) Sleep(20);
+        if (EVisionQuery(dev, 0x05, offset, nullptr, size, out) == size) return true;
+    }
+    return false;
+}
+bool LiesProfil(hid_device* dev, uint8_t& profil) {
+    profil = 0;
+    if (!LiesSicher(dev, 0x00, &profil, 1)) return false;
+    if (profil > 2) profil = 0;
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -68,8 +86,7 @@ bool ReadEVisionEdgePayload(uint8_t out[10], uint8_t* profileOut, uint16_t* offs
     EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr);
     Sleep(20);
     uint8_t profile = 0;
-    EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
-    if (profile > 2) profile = 0;
+    const bool da = LiesProfil(dev, profile);
     uint16_t off = (uint16_t)(profile * 0x40 + 0x1E);
 
     // Read twice and require both to agree. This value gets written back into
@@ -87,7 +104,7 @@ bool ReadEVisionEdgePayload(uint8_t out[10], uint8_t* profileOut, uint16_t* offs
 
     if (profileOut) *profileOut = profile;
     if (offsetOut)  *offsetOut  = off;
-    if (rr < 0 || rr2 < 0) return false;
+    if (!da || rr < 0 || rr2 < 0) return false;
     if (memcmp(buf, buf2, 10) != 0) {
         LogDebug("[EVision] Edge snapshot unstable - two reads differ, refusing to "
                  "treat it as a restore point");
@@ -112,18 +129,17 @@ bool Geraete::RestoreEVisionEdgePayload(const uint8_t in[10]) {
     EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr);
     Sleep(20);
     uint8_t profile = 0;
-    EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
-    if (profile > 2) profile = 0;
+    const bool da = LiesProfil(dev, profile);
     uint16_t off = (uint16_t)(profile * 0x40 + 0x1E);
 
-    EVisionQuery(dev, 0x06, off, in, 10, nullptr);
+    if (da) EVisionQuery(dev, 0x06, off, in, 10, nullptr);
     Sleep(10);
     uint8_t back[10] = {0};
     int rr = EVisionQuery(dev, 0x05, off, nullptr, 10, back);
     EVisionQuery(dev, 0x02, 0, nullptr, 0, nullptr);
     hid_close(dev);
 
-    return rr >= 0 && memcmp(back, in, 10) == 0;
+    return da && rr >= 0 && memcmp(back, in, 10) == 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,8 +169,7 @@ bool ReadEVisionKeyboardPayload(uint8_t out[18], uint8_t* profileOut, uint16_t* 
     EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr);
     Sleep(20);
     uint8_t profile = 0;
-    EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
-    if (profile > 2) profile = 0;
+    const bool da = LiesProfil(dev, profile);
     uint16_t off = (uint16_t)(profile * 0x40 + 0x01);
 
     // Two agreeing reads before this counts as a restore point - see the same
@@ -171,7 +186,7 @@ bool ReadEVisionKeyboardPayload(uint8_t out[18], uint8_t* profileOut, uint16_t* 
 
     if (profileOut) *profileOut = profile;
     if (offsetOut)  *offsetOut  = off;
-    if (rr < 0 || rr2 < 0) return false;
+    if (!da || rr < 0 || rr2 < 0) return false;
     if (memcmp(buf, buf2, 18) != 0) {
         LogDebug("[EVision] Keyboard snapshot unstable - two reads differ, refusing to "
                  "treat it as a restore point");
@@ -191,18 +206,17 @@ bool Geraete::RestoreEVisionKeyboardPayload(const uint8_t in[18]) {
     EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr);
     Sleep(20);
     uint8_t profile = 0;
-    EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
-    if (profile > 2) profile = 0;
+    const bool da = LiesProfil(dev, profile);
     uint16_t off = (uint16_t)(profile * 0x40 + 0x01);
 
-    EVisionQuery(dev, 0x06, off, in, 18, nullptr);
+    if (da) EVisionQuery(dev, 0x06, off, in, 18, nullptr);
     Sleep(10);
     uint8_t back[18] = {0};
     int rr = EVisionQuery(dev, 0x05, off, nullptr, 18, back);
     EVisionQuery(dev, 0x02, 0, nullptr, 0, nullptr);
     hid_close(dev);
 
-    return rr >= 0 && memcmp(back, in, 18) == 0;
+    return da && rr >= 0 && memcmp(back, in, 18) == 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +527,8 @@ KeyApplyResult Geraete::ApplyKeyColorsToDevice(const std::vector<kblayout::Key>&
 // and every effect always animated at the same rate.
 namespace {
 
+const wchar_t* const kStumm = L"[EVision] Tastatur antwortet nicht, nichts geschrieben";
+
 //-----------------------------------------------------------------------------
 // Tastenbeleuchtung. Block von 18 Byte ab Profil+0x01: lesen, bekannte Felder
 // aendern, schreiben, zuruecklesen.
@@ -530,9 +546,11 @@ public:
         }
         EVisionQuery(dev_.get(), 0x01, 0, nullptr, 0, nullptr);  // Begin configure
         Sleep(20);
-        EVisionQuery(dev_.get(), 0x05, 0x00, nullptr, 1, &profil_);
-        if (profil_ > 2) profil_ = 0;
-        return true;
+        if (LiesProfil(dev_.get(), profil_)) return true;
+        EVisionQuery(dev_.get(), 0x02, 0, nullptr, 0, nullptr);
+        dev_.reset();
+        Melde(kStumm);
+        return false;
     }
     bool Naechste(treiber::Zone& z) override {
         if (fertig_) return false;
@@ -555,10 +573,8 @@ public:
         // Read existing keyboard profile first, then patch only known fields.
         // This preserves unknown bytes that may store vendor-specific layout/profile state.
         uint8_t config[18] = {0};
-        int readRes = EVisionQuery(dev_.get(), 0x05, off, nullptr, 18, config);
-        if (readRes < 0) {
-            memset(config, 0, sizeof(config));
-        }
+        gelesen_ = LiesSicher(dev_.get(), off, config, 18);
+        if (!gelesen_) { befund_.writeRes = befund_.readRes = -1; return false; }
 
         // Update known keyboard fields.
         //
@@ -649,6 +665,8 @@ public:
         EVisionQuery(dev_.get(), 0x02, 0, nullptr, 0, nullptr);  // End configure
         dev_.reset();
 
+        if (!gelesen_) { Melde(kStumm); return Ergebnis::Fehler; }
+
         const uint8_t* want = befund_.want;
         const uint8_t* got  = befund_.got;
         wchar_t buf[192];
@@ -674,7 +692,7 @@ private:
     KbVerifyResult&      befund_;
     treiber::Hid dev_;
     uint8_t profil_ = 0;
-    bool    fertig_ = false, bestaetigt_ = false;
+    bool    fertig_ = false, bestaetigt_ = false, gelesen_ = false;
 };
 
 //-----------------------------------------------------------------------------
@@ -695,13 +713,16 @@ public:
         }
         const int wakeRes = EVisionQuery(dev_.get(), 0x01, 0, nullptr, 0, nullptr);  // Begin configure
         Sleep(25);
-        EVisionQuery(dev_.get(), 0x05, 0x00, nullptr, 1, &profil_);  // active profile (0-2)
-        if (profil_ > 2) profil_ = 0;
+        const bool da = LiesProfil(dev_.get(), profil_);
 
         char dbg[352];
-        snprintf(dbg, sizeof(dbg), "[EVision] Edge: opened path=%s wake=%d profile=%d", devPath, wakeRes, (int)profil_);
+        snprintf(dbg, sizeof(dbg), "[EVision] Edge: opened path=%s wake=%d profile=%d", devPath, wakeRes, da ? (int)profil_ : -1);
         LogDebug(dbg);
-        return true;
+        if (da) return true;
+        EVisionQuery(dev_.get(), 0x02, 0, nullptr, 0, nullptr);
+        dev_.reset();
+        Melde(L"[EVision] Edge: Tastatur antwortet nicht, nichts geschrieben");
+        return false;
     }
     bool Naechste(treiber::Zone& z) override {
         if (fertig_) return false;

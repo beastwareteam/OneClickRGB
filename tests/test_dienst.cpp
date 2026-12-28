@@ -129,6 +129,31 @@ static void GeraeteFehlen() {
     CHECK(Tu(t, "\"befehl\":\"setzen\",\"helligkeit\":4,\"farbe\":\"#040506\"")["ergebnis"]["tastatur"] == "abweichung");
 }
 
+// Verliert die Tastatur eine Antwort, wird nachgefragt; bleibt sie stumm, wird nichts geschrieben.
+static void TastaturStumm() {
+    RGBConfig cfg; std::string zeilen;
+    Geraete g(cfg, [&](const wchar_t* t) { for (; *t; t++) zeilen += (char)*t; }, nullptr);
+    auto vorher = [&](int stumm, int ab) { Anfang(); aufz::tastatur.speicher[0] = 1; aufz::tastatur.profil = 1;
+        aufz::tastatur.stumm = stumm; aufz::tastatur.liesFehlerAb = ab; zeilen.clear();
+        return std::vector<uint8_t>(aufz::tastatur.speicher, aufz::tastatur.speicher + 0x500); };
+    auto gleich = [](const std::vector<uint8_t>& v) { return !memcmp(v.data(), aufz::tastatur.speicher, v.size()); };
+    const uint8_t block[18] = {9, 9, 9};
+
+    auto v = vorher(0, 1);              // Profil ja, Block nein
+    CHECK(!g.SetEVisionKeyboard(1, 2, 3, KB_MODE_STATIC, 4, 2)); CHECK(gleich(v)); CHECK(!g.tastaturBefund.valid);
+    CHECK(g.tastaturBefund.writeRes < 0); CHECK(zeilen.find("nichts geschrieben") != std::string::npos);
+    v = vorher(0, 0);                   // nicht einmal das Profil
+    CHECK(!g.SetEVisionKeyboard(1, 2, 3, KB_MODE_STATIC, 4, 2)); CHECK(!g.SetEVisionEdge(1, 2, 3, EDGE_MODE_STATIC, 4, 2));
+    CHECK(!g.RestoreEVisionKeyboardPayload(block)); CHECK(!g.RestoreEVisionEdgePayload(block)); CHECK(gleich(v));
+    std::string alles = Aufzeichnung(); size_t auf = 0, zu = 0;
+    for (size_t p = 0; (p = alles.find("  oeffne", p)) != std::string::npos; p++) auf++;
+    for (size_t p = 0; (p = alles.find("  schliesse", p)) != std::string::npos; p++) zu++;
+    CHECK(auf == 4); CHECK(zu == 4);
+    vorher(2, 0x500);                   // zwei verlorene Antworten: es klappt trotzdem, im richtigen Profil
+    CHECK(g.SetEVisionKeyboard(1, 2, 3, KB_MODE_STATIC, 4, 2)); CHECK(aufz::tastatur.speicher[0x46] == 1);
+    v = vorher(3, 0x500); CHECK(!g.SetEVisionKeyboard(1, 2, 3, KB_MODE_STATIC, 4, 2)); CHECK(gleich(v));
+}
+
 static void WeistAb() {
     Anfang(); Steuerung s(Optionen()); s.Start();
     Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#102030\""); Writes(); NeuZaehlen();
@@ -541,7 +566,7 @@ static void Ablauf() {
 }
 
 int main() {
-    Ablauf(); Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
+    Ablauf(); Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); TastaturStumm(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
     Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer(); Erkennung();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);

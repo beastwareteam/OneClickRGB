@@ -62,6 +62,7 @@ struct Tastatur {
     uint16_t seite = 0xFF1C;
     uint8_t  profil = 0;
     int      verwirft = -1;       // Adresse, die still nicht uebernommen wird
+    int      stumm = 0;           // so viele Lesebefehle bleiben ohne Antwort
     int      liesFehlerAb = 0x500; // ab hier keine Antwort
     uint8_t  speicher[0x500] = {0};
 };

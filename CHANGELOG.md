@@ -3,6 +3,14 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.2.2] - 2026-12-28
+
+### Behoben
+
+- EVision-Tastatur: Verlor sie beim Lesen eine Antwort, wurde trotzdem geschrieben, mit Nullen in acht unbekannten Bytes ihres
+  Speichers oder in Profil 0, obwohl ein anderes aktiv war. Jetzt wird bis zu dreimal gefragt; bleibt die Antwort aus, wird
+  nichts geschrieben, und das Protokoll sagt es. Das gilt auch für die Kante, das Zurückspielen und das Messwerkzeug.
+
 ## [4.2.1] - 2026-12-28
 
 ### Geändert

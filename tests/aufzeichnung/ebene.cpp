@@ -152,6 +152,7 @@ int HID_API_CALL hid_write(hid_device* d, const unsigned char* daten, size_t n) 
         d->antwort[0] = 4; d->antwort[3] = befehl; d->antwort[4] = groesse;
         if (summe != (uint16_t)(daten[1] | (daten[2] << 8))) { d->antwort[7] = 0x55; return (int)n; }
         if (befehl == 0x05) {
+            if (tastatur.stumm > 0) { tastatur.stumm--; d->antwort.clear(); return (int)n; }
             if (adr + groesse > tastatur.liesFehlerAb) { d->antwort[7] = 0x07; return (int)n; }
             for (int i = 0; i < groesse; i++) d->antwort[8 + i] = tastatur.speicher[adr + i];
             if (adr == 0) d->antwort[8] = tastatur.profil;

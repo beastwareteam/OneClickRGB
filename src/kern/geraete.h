@@ -264,6 +264,8 @@ hid_device* OpenAsusAura();
 hid_device* OpenRival600();
 void SSWriteZone(hid_device* dev, uint8_t zoneBit, uint8_t r, uint8_t g, uint8_t b);
 int EVisionQuery(hid_device* dev, uint8_t cmd, uint16_t offset, const uint8_t* idata, uint8_t size, uint8_t* odata);
+bool LiesSicher(hid_device* dev, uint16_t offset, uint8_t* out, uint8_t size);
+bool LiesProfil(hid_device* dev, uint8_t& profil);   // false: unbekannt, dann nicht schreiben
 hid_device* OpenEVisionEdgeDev(char* pathOut, int pathMax);
 bool ReadEVisionEdgePayload(uint8_t out[10], uint8_t* profileOut, uint16_t* offsetOut);
 bool ReadEVisionKeyboardPayload(uint8_t out[18], uint8_t* profileOut, uint16_t* offsetOut);

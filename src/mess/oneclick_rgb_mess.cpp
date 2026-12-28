@@ -685,11 +685,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                     // profile_base+0x2E (win-lock/game-mode candidate). unlock->0x00, lock->0x01.
                     uint8_t val = (strncmp(what, "lock", 4) == 0 && strncmp(what, "unlock", 6) != 0) ? 0x01 : 0x00;
                     EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr); Sleep(20);
-                    uint8_t p = 0; EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &p); if (p > 2) p = 0;
+                    uint8_t p = 0; const bool da = LiesProfil(dev, p);
                     uint16_t off = (uint16_t)(p * 0x40 + 0x2E);
                     uint8_t before = 0xFF, after = 0xFF;
                     EVisionQuery(dev, 0x05, off, nullptr, 1, &before);
-                    int wr = EVisionQuery(dev, 0x06, off, &val, 1, nullptr); Sleep(10);
+                    int wr = da ? EVisionQuery(dev, 0x06, off, &val, 1, nullptr) : -1; Sleep(10);
                     EVisionQuery(dev, 0x05, off, nullptr, 1, &after);
                     EVisionQuery(dev, 0x02, 0, nullptr, 0, nullptr);
                     // Absolute path next to config.json. A relative "docs" only
@@ -1687,8 +1687,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr);
                 Sleep(20);
                 uint8_t profile = 0;
-                EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &profile);
-                if (profile > 2) profile = 0;
+                const bool da = LiesProfil(dev, profile);
                 const uint16_t off = (uint16_t)(profile * 0x40 + 0x14);
 
                 // Read-modify-write scope: the full ten bytes of the undecoded
@@ -1698,14 +1697,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 uint8_t region[10] = {0};
                 const int beforeRes = EVisionQuery(dev, 0x05, off, nullptr, 10, region);
                 const uint8_t zero[2] = {0x00, 0x00};
-                const int wr = EVisionQuery(dev, 0x06, off, zero, 2, nullptr);
+                const int wr = da && beforeRes == 10 ? EVisionQuery(dev, 0x06, off, zero, 2, nullptr) : -1;
                 Sleep(10);
                 uint8_t after[10] = {0};
                 const int afterRes = EVisionQuery(dev, 0x05, off, nullptr, 10, after);
                 EVisionQuery(dev, 0x02, 0, nullptr, 0, nullptr);
                 hid_close(dev);
 
-                const bool verified = (afterRes >= 0) && after[0] == 0x00 && after[1] == 0x00;
+                const bool verified = wr >= 0 && (afterRes >= 0) && after[0] == 0x00 && after[1] == 0x00;
                 rc = verified ? 0 : 1;
 
                 if (fp) {
@@ -1845,8 +1844,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 fprintf(diag, "Opened: %s\n", path);
                 EVisionQuery(dev, 0x01, 0, nullptr, 0, nullptr); Sleep(25);
                 uint8_t activeProfile = 0;
-                EVisionQuery(dev, 0x05, 0x00, nullptr, 1, &activeProfile);
-                if (activeProfile > 2) activeProfile = 0;
+                const bool da = LiesProfil(dev, activeProfile);
                 uint16_t edgeOff = (uint16_t)(activeProfile * 0x40 + 0x1E);
                 fprintf(diag, "Active profile index: %d  ->  edge slot 0x%02X\n\n",
                         (int)activeProfile, (unsigned)edgeOff);
@@ -1872,7 +1870,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int) {
                 for (int i = 0; i < 10; i++) fprintf(diag, " %02X", before[i]);
                 fprintf(diag, "\n");
 
-                int wr = EVisionQuery(dev, 0x06, edgeOff, testData, 10, nullptr);
+                int wr = da ? EVisionQuery(dev, 0x06, edgeOff, testData, 10, nullptr) : -1;
                 Sleep(10);
 
                 // Read-back decides, not the write result: the firmware ACKs

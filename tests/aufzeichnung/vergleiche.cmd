@@ -52,13 +52,16 @@ popd
 if not %RC%==0 ( echo FEHLER: Aufzeichnung brach ab & exit /b 2 )
 if /i "%~1"=="referenz" ( echo Referenz geschrieben: %ZIEL% & exit /b 0 )
 
-"%S32%\fc.exe" /b "%HIER%v3.6.0.soll" "%ZIEL%" >nul
+REM Was seit v3.6.0 mit Absicht anders ist, steht Fall fuer Fall in geaendert.soll.
+set SOLL=%AUS%\soll.aufz
+powershell -NoProfile -ExecutionPolicy Bypass -File "%HIER%soll.ps1" -Ziel "%SOLL%" || exit /b 2
+"%S32%\fc.exe" /b "%SOLL%" "%ZIEL%" >nul
 if errorlevel 1 (
-    echo ABWEICHUNG von v3.6.0 - erste Unterschiede:
-    git --no-pager diff --no-index --no-color -U2 "%HIER%v3.6.0.soll" "%ZIEL%" 2>nul > "%AUS%\unterschied.log"
+    echo ABWEICHUNG vom Soll - erste Unterschiede:
+    git --no-pager diff --no-index --no-color -U2 "%SOLL%" "%ZIEL%" 2>nul > "%AUS%\unterschied.log"
     powershell -NoProfile -Command "Get-Content -Encoding UTF8 -TotalCount 40 '%AUS%\unterschied.log'"
     exit /b 1
 )
 "%S32%\findstr.exe" /b /c:"## " "%ZIEL%" > "%AUS%\faelle.log"
-for /f %%N in ('%S32%\find.exe /c /v "" ^< "%AUS%\faelle.log"') do echo GLEICH: %%N Faelle, Bytes, Pausen und Meldungen wie v3.6.0
+for /f %%N in ('%S32%\find.exe /c /v "" ^< "%AUS%\faelle.log"') do echo GLEICH: %%N Faelle, Bytes, Pausen und Meldungen wie v3.6.0, ausser den Faellen in geaendert.soll
 exit /b 0
