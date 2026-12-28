@@ -8,7 +8,7 @@
 #pragma once
 
 #define OCRGB_VERSION_MAJOR 4
-#define OCRGB_VERSION_MINOR 1
+#define OCRGB_VERSION_MINOR 2
 #define OCRGB_VERSION_PATCH 0
 
 #define OCRGB_TEXT2(x) #x

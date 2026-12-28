@@ -43,6 +43,8 @@ try {
     Pruefe 'stand' ($r.ok -and $r.trocken)
     $r = Rufe '{"v":1,"befehl":"setzen","farbe":"#0022FF"}'
     Pruefe 'setzen antwortet mit dem Ergebnis je Geraet' ($r.ok -and $r.farbe -eq '#0022FF' -and $r.ergebnis.tastatur -in 'trocken', 'nicht_gewaehlt')
+    $r = Rufe '{"v":1,"befehl":"erkennen"}'
+    Pruefe 'erkennen liest den echten Rechner' ($r.ok -and $r.funde -is [array] -and $r.nicht_gelesen -is [array]) ($r | ConvertTo-Json -Compress -Depth 4)
     $r = Rufe '{"v":1,"befehl":"loesche"}'
     Pruefe 'unbekannter Befehl wird abgewiesen' (-not $r.ok -and $r.fehler -eq 'unbekannter_befehl')
     $r = Rufe ('{"v":1,"befehl":"' + ('x' * 6000) + '"}')

@@ -27,6 +27,7 @@ Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `too
 | `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, `korrektur`, eigener Farbe, `abstimmung` und der Farbe, die sie jetzt bekommen (`bekommt`); dasselbe für die übrigen Geräte, dazu das Board und das `thema` |
 | `kanal` | ändert einen Aura-Kanal, siehe unten |
 | `abstimmen` | legt fest, was ein Gerät aus der gemeinsamen Farbe macht: bei einer Farbe, unter einem Thema oder dauerhaft, siehe unten |
+| `erkennen` | sieht nach, welche Hardware im Rechner steckt; liest nur, siehe unten |
 | `tasten_lesen` | die Tasten, die die Tastatur meldet, mit Farbe, dazu das aktive Profil |
 | `tasten_setzen` | schreibt Farben einzelner Tasten in die Tabelle der Tastatur und liest sie zurück |
 | `meldungen` | die letzten höchstens 100 Zeilen des Dienstes; `seit` gibt nur neuere als diese Nummer |
@@ -67,6 +68,17 @@ gemeinsamen. Die Antwort nennt `abstimmung`, `korrektur` und `bekommt` des Gerä
 
     {"v":1,"befehl":"abstimmen","geraet":"aura","kanal":1,"korrektur":{"absenkung":120}}
 
+`erkennen` antwortet mit `funde`, `programme` (andere Lichtsoftware, die läuft) und `nicht_gelesen` (`mainboard`, `usb`,
+`ram`, `grafikkarte`, `programme`: diese Quelle gab nichts her, der Befund dort ist unbekannt). Ein Fund nennt `art`, `marke`,
+`name`, `kennung`, `anzahl` und `stand`:
+
+| `stand` | Bedeutung |
+|---|---|
+| `gesteuert` | OneClickRGB hat einen Treiber; `geraet` ist der Name aus `an`, `ergebnis` das der letzten Anwendung. Beim Arbeitsspeicher ist erst mit `ergebnis` belegt, dass die Riegel Leuchtdioden haben |
+| `windows` | meldet sich als HID LampArray; die Dynamische Beleuchtung von Windows kann es |
+| `marke` | die Marke ist bekannt, einen Treiber gibt es noch nicht. Ob dieses Modell leuchtet, ist offen |
+| `offen` | keiner Marke zugeordnet |
+
 Felder von `tasten_setzen`: `farben` nennt Tasten als `"Spalte,Reihe"`, z. B. `{"0,1": "#FF0000"}`; nicht genannte Tasten
 behalten ihre Farbe. `modus` ist 0, 4, 9, 19, 20 oder `null`. Allein geschickt wird er nur gemerkt. Welcher dieser Modi die
 Tastenfarben anzeigt, ist nicht gemessen; `bestaetigt` belegt den Speicher der Tastatur, nicht das Licht.
@@ -75,7 +87,7 @@ Eine Anfrage gilt ganz oder gar nicht. Ein unbekanntes Feld wird abgewiesen, nic
 
     {"v":1,"befehl":"setzen","farbe":"#0022FF"}
 
-    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.1.0",
+    {"v":1,"ok":true,"angewendet":true,"offen":false,"aus":false,"trocken":false,"version":"4.2.0",
      "farbe":"#0022FF","helligkeit":4,"tempo":2,"tastatur":"static","kante":"static",
      "an":{"aura":true,"maus":true,"tastatur":true,"kante":true,"ram":true},
      "ergebnis":{"aura":"gesendet","maus":"gesendet","tastatur":"bestaetigt","kante":"bestaetigt","ram":"gesendet"}}

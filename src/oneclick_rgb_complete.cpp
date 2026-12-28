@@ -355,6 +355,7 @@ static void UpdateHoverFlag(HWND hWnd, bool& flag) {
 #define ID_BTN_KEY_LAYOUT 1113
 #define ID_BTN_POWER_MGR 1114
 #define ID_BTN_ABSTIMMEN 1115
+#define ID_BTN_ERKENNEN 1116
 
 // Energiemanager-Dialog. Eigener Bereich ab 6500, damit er mit den
 // ASUS-Bereichen (6000-6409) nicht kollidiert - dort sitzt ID_ASUS_CH_PICK_BASE
@@ -2884,6 +2885,110 @@ void ZeigeAbstimmung(HWND hWnd) {
 }
 
 //=============================================================================
+// ERKANNTE HARDWARE
+//=============================================================================
+
+#define ID_ERK_TEXT    6500
+#define ID_ERK_NEU     6501
+#define ID_ERK_BERICHT 6502
+#define WM_ERK_LIES    (WM_APP + 60)
+
+static HWND g_erkennung = NULL;
+static json g_erkannt;          // letzte Antwort des Dienstes, fuer den Bericht
+
+static void ErkLies(HWND hWnd) {
+    const json r = g_dienstDialog.Frage({ {"befehl", "erkennen"} }, 15000);
+    std::wstring text, stand;
+    g_erkannt = nullptr;
+    if (r["ok"] == true) {
+        try { text = Weit(spiegel::ErkennungText(r)); g_erkannt = r; } catch (const std::exception&) { stand = L"Die Antwort des Dienstes ist unlesbar."; }
+    }
+    else if (r.value("fehler", "") == "unbekannter_befehl") stand = L"Der laufende Dienst ist \u00E4lter und kennt das noch nicht.";
+    else if (r.value("fehler", "") == "beschaeftigt")       stand = L"Die Ger\u00E4te sind gerade besch\u00E4ftigt. Bitte noch einmal suchen.";
+    else stand = L"Der Dienst antwortet nicht.";
+    if (!g_erkannt.is_null()) stand = L"Nur gelesen, nichts verstellt.";
+    SetDlgItemTextW(hWnd, ID_ERK_TEXT, text.c_str());
+    SetDlgItemTextW(hWnd, ID_ERK_TEXT + 100, stand.c_str());
+    EnableWindow(GetDlgItem(hWnd, ID_ERK_BERICHT), !g_erkannt.is_null());
+}
+
+// Der Bericht traegt Modellnamen und Kennungen, keine Seriennummern und keine Pfade.
+static void ErkBericht(HWND hWnd) {
+    const std::wstring ordner = ablage::Daten(), datei = ordner + L"\\erkannte_hardware.json";
+    SHCreateDirectoryExW(NULL, ordner.c_str(), NULL);
+    json b = g_erkannt;
+    for (const char* k : { "v", "ok" }) b.erase(k);
+    std::ofstream f(datei, std::ios::binary | std::ios::trunc);
+    f << b.dump(2);
+    f.close();
+    SetDlgItemTextW(hWnd, ID_ERK_TEXT + 100, f.good() ? (L"Gespeichert: " + datei).c_str() : L"Nicht gespeichert: Der Ordner ist nicht beschreibbar.");
+}
+
+static void ErkFenster(HWND hWnd) {
+    g_erkennung = hWnd;
+    SetWindowTextW(hWnd, L"Erkannte Hardware");
+    const BOOL dunkel = TRUE;
+    DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dunkel, sizeof(dunkel));
+    const HWND t = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY,
+        16, 14, 608, 330, hWnd, (HMENU)ID_ERK_TEXT, NULL, NULL);
+    SetWindowTheme(t, L"DarkMode_Explorer", NULL);
+    CreateWindowW(L"STATIC", L"Suche l\u00E4uft \u2026", WS_CHILD | WS_VISIBLE | SS_PATHELLIPSIS, 16, 352, 608, 18, hWnd, (HMENU)(ID_ERK_TEXT + 100), NULL, NULL);
+    const struct { const wchar_t* t; int x, b, id; } knoepfe[] = {
+        { L"Neu suchen", 16, 110, ID_ERK_NEU }, { L"Bericht speichern", 134, 150, ID_ERK_BERICHT }, { L"Fertig", 548, 76, IDCANCEL } };
+    for (const auto& k : knoepfe)
+        CreateWindowW(L"BUTTON", k.t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, k.x, 380, k.b, BTN_H, hWnd, (HMENU)(INT_PTR)k.id, NULL, NULL);
+    static HFONT schrift = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    EnumChildWindows(hWnd, [](HWND h, LPARAM f) -> BOOL {
+        SendMessageW(h, WM_SETFONT, f, TRUE);
+        wchar_t k[32] = L"";
+        GetClassNameW(h, k, 32);
+        if (!_wcsicmp(k, L"Button")) { SetWindowSubclass(h, BtnCheckboxSubclassProc, 1, 0); SetWindowTheme(h, L"", L""); }
+        return TRUE;
+    }, (LPARAM)schrift);
+    RECT rc = {0, 0, 640, 422}, p;
+    AdjustWindowRectEx(&rc, (DWORD)GetWindowLongW(hWnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hWnd, GWL_EXSTYLE));
+    GetWindowRect(g_state.hWnd, &p);
+    MONITORINFO m = {sizeof(m)};
+    GetMonitorInfoW(MonitorFromWindow(g_state.hWnd, MONITOR_DEFAULTTONEAREST), &m);
+    const int b = rc.right - rc.left, h = rc.bottom - rc.top;
+    const int x = (std::max)(m.rcWork.left, (std::min)(p.left + 40, m.rcWork.right - b));
+    const int y = (std::max)(m.rcWork.top, (std::min)(p.top + 80, m.rcWork.bottom - h));
+    SetWindowPos(hWnd, NULL, x, y, b, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    PostMessageW(hWnd, WM_ERK_LIES, 0, 0);      // erst zeigen, dann suchen
+}
+
+static INT_PTR CALLBACK ErkennungDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM) {
+    static const HBRUSH grund = CreateSolidBrush(RGB(30, 34, 46));
+    switch (msg) {
+    case WM_INITDIALOG: ErkFenster(hWnd); return TRUE;
+    case WM_CTLCOLORDLG: case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: case WM_CTLCOLOREDIT:
+        SetTextColor((HDC)wParam, RGB(220, 225, 235));
+        SetBkColor((HDC)wParam, RGB(30, 34, 46));
+        return (INT_PTR)grund;
+    case WM_ERK_LIES: UpdateWindow(hWnd); ErkLies(hWnd); return TRUE;
+    case WM_COMMAND:
+        if (LOWORD(wParam) == ID_ERK_NEU) { SetDlgItemTextW(hWnd, ID_ERK_TEXT + 100, L"Suche l\u00E4uft \u2026"); PostMessageW(hWnd, WM_ERK_LIES, 0, 0); }
+        else if (LOWORD(wParam) == ID_ERK_BERICHT) ErkBericht(hWnd);
+        else if (LOWORD(wParam) == IDCANCEL) DestroyWindow(hWnd);
+        return TRUE;
+    case WM_CLOSE: DestroyWindow(hWnd); return TRUE;
+    case WM_NCDESTROY: g_erkennung = NULL; return TRUE;
+    }
+    return FALSE;
+}
+
+void ZeigeErkennung(HWND hWnd) {
+    if (g_erkennung) { SetForegroundWindow(g_erkennung); return; }
+    BYTE vorlage[512] = {0};
+    DLGTEMPLATE* d = (DLGTEMPLATE*)vorlage;
+    d->style = DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    d->cx = 300; d->cy = 220;
+    const HWND h = CreateDialogIndirectParamW(GetModuleHandle(NULL), d, hWnd, ErkennungDlgProc, 0);
+    if (h && IsWindowVisible(hWnd)) ShowWindow(h, SW_SHOW);
+}
+
+//=============================================================================
 // ENERGIEMANAGER-DIALOG (Phase 5)
 //
 // Alle Optionen an EINER Stelle - so lautete der Auftrag. Die Umschaltarten
@@ -4416,6 +4521,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             MARGIN + MAX_BUTTON_W + 30, curY, 65, BTN_H, hWnd, (HMENU)ID_BTN_THEME, hInst, NULL);
         CreateWindowW(L"BUTTON", L"DE/EN", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             MARGIN + MAX_BUTTON_W + 100, curY, 55, BTN_H, hWnd, (HMENU)ID_BTN_LANG, hInst, NULL);
+        CreateWindowW(L"BUTTON", L"Hardware erkennen", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            MARGIN + MAX_BUTTON_W + 160, curY, 150, BTN_H, hWnd, (HMENU)ID_BTN_ERKENNEN, hInst, NULL);
         curY += BTN_H + 8;
 
         // ============= STATUS LOG GROUP =============
@@ -4932,6 +5039,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             ShowPowerMgrDialog(hWnd);
         }
         else if (id == ID_BTN_ABSTIMMEN) ZeigeAbstimmung(hWnd);
+        else if (id == ID_BTN_ERKENNEN) ZeigeErkennung(hWnd);
         else if (id == ID_BTN_KEY_LAYOUT) {
             // Per-key lighting. The dialog reads the layout from the device and
             // reports only what it read back, so nothing is claimed here.
@@ -5863,6 +5971,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int nCmdShow
     while (GetMessage(&msg, NULL, 0, 0)) {
         // Enable Tab/Arrow key navigation and Enter to activate buttons
         if (g_abst.hWnd && IsDialogMessageW(g_abst.hWnd, &msg)) continue;
+        if (g_erkennung && IsDialogMessageW(g_erkennung, &msg)) continue;
         if (!IsDialogMessage(g_state.hWnd, &msg)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);

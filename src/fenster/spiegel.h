@@ -143,4 +143,43 @@ inline json TastenSetzen(const std::vector<kblayout::Key>& tasten) {
     return { {"befehl", "tasten_setzen"}, {"farben", f} };
 }
 
+// Was "erkennen" gefunden hat, zum Lesen und Weitergeben. Ein Absatz je Stand.
+inline std::string ErkennungText(const json& r) {
+    static const struct { const char* stand; const char* titel; } abschnitte[] = {
+        {"gesteuert", "OneClickRGB steuert"},
+        {"windows",   "Windows kann es beleuchten (Einstellungen, Dynamische Beleuchtung)"},
+        {"marke",     "Marke bekannt, OneClickRGB steuert es noch nicht"},
+        {"offen",     "Keiner bekannten Lichtmarke zugeordnet"},
+    };
+    static const std::pair<const char*, const char*> arten[] = {
+        {"mainboard", "Mainboard"}, {"usb", "USB"}, {"ram", "Arbeitsspeicher"}, {"grafikkarte", "Grafikkarte"}, {"programme", "laufende Programme"} };
+    auto art = [&](const std::string& id) { for (const auto& a : arten) if (id == a.first) return std::string(a.second); return id; };
+    std::string t;
+    for (const auto& a : abschnitte) {
+        std::string z;
+        for (const json& f : r.at("funde")) {
+            if (f.at("stand") != a.stand) continue;
+            const std::string marke = f.value("marke", ""), kennung = f.value("kennung", "");
+            std::string name = f.value("name", "");
+            if (name.empty()) name = "ohne Namen";
+            if (name.compare(0, marke.size(), marke) != 0) name = marke + " " + name;
+            const int n = f.value("anzahl", 1);
+            z += "   " + (n > 1 ? std::to_string(n) + " x " : std::string()) + name + "  \xC2\xB7  " + art(f.at("art").get<std::string>());
+            if (!kennung.empty()) z += " " + kennung;
+            if (f.value("ergebnis", "") == "fehler") z += "  \xC2\xB7  antwortet nicht";
+            z += "\r\n";
+        }
+        if (!z.empty()) t += (t.empty() ? "" : "\r\n") + std::string(a.titel) + "\r\n" + z;
+    }
+    if (!r.at("programme").empty()) {
+        t += "\r\nL\xC3\xA4uft gerade und stellt vielleicht selbst Farben ein\r\n";
+        for (const json& p : r["programme"]) t += "   " + p.get<std::string>() + "\r\n";
+    }
+    if (!r.at("nicht_gelesen").empty()) {
+        t += "\r\nUNBEKANNT, weil nicht lesbar\r\n";
+        for (const json& p : r["nicht_gelesen"]) t += "   " + art(p.get<std::string>()) + "\r\n";
+    }
+    return t;
+}
+
 } // namespace spiegel

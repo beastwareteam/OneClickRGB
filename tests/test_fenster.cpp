@@ -229,8 +229,27 @@ static void Kunde() {
     p.Schliesse();
 }
 
+static void Erkennung() {
+    const json r = json::parse(R"({"funde":[
+        {"art":"mainboard","marke":"ASUS","name":"Z790-H","kennung":"0B05:19AF","stand":"gesteuert","anzahl":1,"geraet":"aura","ergebnis":"fehler"},
+        {"art":"ram","marke":"G.Skill","name":"F5-6800","kennung":"DDR5","stand":"gesteuert","anzahl":2,"geraet":"ram","ergebnis":"gesendet"},
+        {"art":"usb","marke":"Razer","name":"Razer Viper","kennung":"1532:0084","stand":"marke","anzahl":1},
+        {"art":"usb","marke":"","name":"","kennung":"0D8C:0134","stand":"offen","anzahl":1}],
+        "programme":["OpenRGB"],"nicht_gelesen":["grafikkarte"]})");
+    const std::string t = spiegel::ErkennungText(r);
+    auto da = [&](const char* s) { return t.find(s) != std::string::npos; };
+    CHECK(t.compare(0, 19, "OneClickRGB steuert") == 0);
+    CHECK(da("   ASUS Z790-H  \xC2\xB7  Mainboard 0B05:19AF  \xC2\xB7  antwortet nicht\r\n"));
+    CHECK(da("   2 x G.Skill F5-6800  \xC2\xB7  Arbeitsspeicher DDR5\r\n"));
+    CHECK(da("   Razer Viper  \xC2\xB7")); CHECK(!da("Razer Razer")); CHECK(da("ohne Namen")); CHECK(!da("Windows kann"));
+    CHECK(da("   OpenRGB\r\n")); CHECK(da("UNBEKANNT, weil nicht lesbar\r\n   Grafikkarte"));
+    bool wirft = false;
+    try { spiegel::ErkennungText(json::object()); } catch (const std::exception&) { wirft = true; }
+    CHECK(wirft);       // das Fenster faengt es und sagt "unlesbar"
+}
+
 int main() {
-    Ablage(); Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde();
+    Ablage(); Spiegel(); KanaeleUndTasten(); Datei(); Aufgabe(); Kunde(); Erkennung();
     printf(g_rot ? "FEHLER  Fensterteile: %d Pruefungen, %d falsch\n" : "OK      Fensterteile: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;
 }

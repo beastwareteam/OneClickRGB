@@ -4,6 +4,7 @@
 // Kennt weder Pipe noch Fenster; tests\test_dienst.cpp faehrt ihn gegen
 // nachgebaute Geraete. Die Anfragen stehen in docs\Dienst_Schnittstelle.md.
 #pragma once
+#include "kern/erkennung.h"
 #include "kern/geraete.h"
 
 #include <condition_variable>
@@ -21,6 +22,7 @@ public:
         std::wstring frueher = RGBConfig::Frueher();   // von hier einmal uebernommen
         unsigned abstandMs = 250;    // Mindestabstand zweier Anwendungen
         size_t   zeilen    = 100;    // so viele Meldungen bleiben abrufbar
+        std::function<erkennung::Bestand()> lies = erkennung::Lies;   // was im Rechner steckt; Tests geben etwas vor
     };
 
     explicit Steuerung(Optionen o);
@@ -53,6 +55,7 @@ private:
     json TastenSetzen(const json& a);
     json LiesTasten(std::unique_lock<std::mutex>& l);
     json Meldungen(const json& a);
+    json Erkennen();
     json WarteUndAntworte(std::unique_lock<std::mutex>& l, unsigned long long gen, bool warten);
     unsigned long long Wuensche();  // Aufrufer haelt m_
     bool Erlaubt();

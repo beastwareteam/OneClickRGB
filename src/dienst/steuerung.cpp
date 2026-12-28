@@ -586,6 +586,30 @@ json Steuerung::TastenSetzen(const json& a) {
                                {"modus_versucht", w.modeAttempted}, {"modus_bestaetigt", w.modeVerified} }} };
 }
 
+// Sieht nach, welche Hardware da ist. Schreibt nichts, auch nicht ohne --dry-run.
+json Steuerung::Erkennen() {
+    std::unique_lock<std::mutex> l(m_);
+    Allein allein(*this, l);
+    l.unlock();
+    erkennung::Bestand b;
+    {
+        std::lock_guard<std::mutex> io(geraete_.io);
+        b = opt_.lies();
+    }
+    const auto funde = erkennung::Ordne(b);
+    l.lock();
+    static const char* const stand[] = { "gesteuert", "windows", "marke", "offen" };
+    json f = json::array();
+    for (const auto& x : funde) {
+        json e = { {"art", x.art}, {"marke", x.marke}, {"name", x.name}, {"kennung", x.kennung},
+                   {"stand", stand[(int)x.stand]}, {"anzahl", x.anzahl} };
+        for (const auto& t : kTeile)
+            if (!strcmp(t.id, x.geraet)) { e["geraet"] = t.id; e["ergebnis"] = Wort(befund_.*t.erg); }
+        f.push_back(e);
+    }
+    return { {"funde", f}, {"programme", b.programme}, {"nicht_gelesen", b.nichtGelesen}, {"version", OCRGB_VERSION_TEXT} };
+}
+
 json Steuerung::Meldungen(const json& a) {
     NurFelder(a, {"seit"});
     unsigned long long seit = 0;
@@ -610,10 +634,11 @@ json Steuerung::Fuehre(const json& a) {
     if (b == "tasten_lesen")  return TastenLesen(a);
     if (b == "tasten_setzen") return TastenSetzen(a);
     if (b == "meldungen")     return Meldungen(a);
-    if (b == "stand" || b == "geraete" || b == "einstellungen" || b == "beenden") NurFelder(a, {});
+    if (b == "stand" || b == "geraete" || b == "einstellungen" || b == "erkennen" || b == "beenden") NurFelder(a, {});
     else if (b == "aus" || b == "zurueck" || b == "anwenden") NurFelder(a, {"warten"});
     else Weise("unbekannter_befehl", b.substr(0, 40));
 
+    if (b == "erkennen") return Erkennen();
     const bool warten = Wahr(a, "warten", true);
     std::unique_lock<std::mutex> l(m_);
     if (b == "stand")   return Stand();

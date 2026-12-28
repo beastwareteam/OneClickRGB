@@ -425,9 +425,82 @@ static void Ablage() {
     { Steuerung s(Optionen()); s.Start(); } CHECK(!ablage::Da(L"asus_hw_config.bin"));
 }
 
+static erkennung::Bestand Fremd() {
+    erkennung::Bestand b;
+    b.boardHersteller = "Micro-Star International Co., Ltd."; b.boardName = "MAG B650 TOMAHAWK";
+    b.usb = { {0x1462, 0x7D75, 0x0001, 0x00, "MSI", "MYSTIC LIGHT "}, {0x1532, 0x0084, 1, 2, "Razer", "Razer DeathAdder V2"},
+              {0x1532, 0x0084, 1, 6, "Razer", "Razer DeathAdder V2"}, {0x046D, 0xC33C, 1, 6, "Logitech", "G513"},
+              {0x046D, 0xC33C, 0x59, 1, "Logitech", "G513"}, {0x0D8C, 0x0134, 0x0C, 1, "C-Media", "USB Audio"}, {0, 0, 1, 2, "", ""} };
+    b.ram = { {"Kingston", "KF560C36-16", 0x22}, {"Kingston", "KF560C36-16", 0x22}, {"G Skill Intl", "F4-3600C16", 0x1A} };
+    b.karten = { {"NVIDIA GeForce RTX 4070", 0x10DE, 0x2786, 0x1458, 0x40EE}, {"Karte", 0x10DE, 0x2786, 0xABCD, 1} };
+    b.programme = { "MSI Mystic Light" };
+    return b;
+}
+static json Fund(const json& r, const char* name) {
+    for (const auto& f : r["funde"]) if (f["name"] == name) return f;
+    return json::object();
+}
+
+static void Erkennung() {
+    auto o = Optionen(); o.lies = Fremd;
+    Anfang(); Steuerung s(o); s.Start(); Tu(s, "\"befehl\":\"anwenden\""); NeuZaehlen();
+    json r = Tu(s, "\"befehl\":\"erkennen\"");
+    CHECK(r["ok"] == true); CHECK(r["funde"].size() == 8); CHECK(Writes() == 0);
+    json f = Fund(r, "MAG B650 TOMAHAWK");      // der Lichtchip gehoert zum Board
+    CHECK(f["marke"] == "MSI"); CHECK(f["stand"] == "marke"); CHECK(f["kennung"] == "1462:7D75"); CHECK(Fund(r, "MYSTIC LIGHT ").empty());
+    CHECK(Fund(r, "Razer DeathAdder V2")["stand"] == "marke"); CHECK(Fund(r, "G513")["stand"] == "windows");
+    f = Fund(r, "USB Audio"); CHECK(f["stand"] == "offen"); CHECK(f["marke"] == "C-Media");
+    f = Fund(r, "KF560C36-16"); CHECK(f["marke"] == "Kingston"); CHECK(f["anzahl"] == 2); CHECK(f["stand"] == "marke");
+    CHECK(Fund(r, "F4-3600C16")["stand"] == "marke");      // DDR4 kennt der Treiber nicht
+    CHECK(Fund(r, "NVIDIA GeForce RTX 4070")["marke"] == "Gigabyte"); CHECK(Fund(r, "Karte")["marke"] == "ABCD");
+    CHECK(r["programme"][0] == "MSI Mystic Light"); CHECK(r["nicht_gelesen"].empty());
+    for (const auto& x : r["funde"]) CHECK(!x.contains("geraet"));
+    CHECK(Fehler(Tu(s, "\"befehl\":\"erkennen\",\"warten\":false"), "unbekanntes_feld"));
+
+    // Der Rechner, fuer den OneClickRGB gebaut ist.
+    o.lies = [] { erkennung::Bestand b; b.boardHersteller = "ASUSTeK COMPUTER INC."; b.boardName = "Z790-H";
+        b.usb = { {0x0B05, 0x19AF, 0xFF72, 0xA1, "AsusTek", "AURA LED Controller"}, {0x3299, 0x4E9F, 1, 6, "", ""}, {0x3299, 0x4E9F, 0xFF1C, 0x92, "", "Tastatur"},
+                  {0x1038, 0x1724, 1, 2, "", "Rival 600"} };
+        b.ram = { {"G Skill Intl", "F5-6800", 0x22}, {"G Skill Intl", "F5-6800", 0x22} }; b.nichtGelesen = {"grafikkarte"}; return b; };
+    Anfang(); Steuerung t(o); t.Start();
+    r = Tu(t, "\"befehl\":\"erkennen\"");
+    CHECK(r["funde"].size() == 4); CHECK(Fund(r, "Z790-H")["geraet"] == "aura"); CHECK(Fund(r, "Tastatur")["geraet"] == "tastatur");
+    CHECK(Fund(r, "Rival 600")["geraet"] == "maus"); CHECK(Fund(r, "F5-6800")["geraet"] == "ram"); CHECK(Fund(r, "F5-6800")["anzahl"] == 2);
+    for (const auto& x : r["funde"]) { CHECK(x["stand"] == "gesteuert"); CHECK(x.contains("ergebnis")); }
+    CHECK(r["nicht_gelesen"][0] == "grafikkarte");
+
+    // Dieselbe Tastatur ohne ihren Lichtanschluss oeffnet der Kern nicht.
+    erkennung::Bestand b; b.usb = { {0x3299, 0x4E9F, 1, 6, "", "Tastatur"} };
+    CHECK(erkennung::Ordne(b)[0].stand == erkennung::Stand::Marke);
+
+    // SMBIOS: ein Board, ein leerer Steckplatz, ein Riegel, eine Struktur ohne Texte davor.
+    std::vector<uint8_t> d = { 0,3,0,0, 0,0,0,0 };
+    auto dazu = [&](uint8_t art, std::vector<uint8_t> fest, const char* texte, size_t n) {
+        d.push_back(art); d.push_back((uint8_t)(fest.size() + 4)); d.push_back(0); d.push_back(0);
+        d.insert(d.end(), fest.begin(), fest.end()); d.insert(d.end(), texte, texte + n);
+        const uint32_t l = (uint32_t)d.size() - 8; memcpy(&d[4], &l, 4);
+    };
+    dazu(32, {1,2,3}, "\0\0", 2);
+    dazu(2, {1,2}, "ASRock\0X670E \xFF\0\0", 16);
+    std::vector<uint8_t> riegel(0x24, 0); riegel[0x12 - 4] = 0x22; riegel[0x17 - 4] = 1; riegel[0x1A - 4] = 2;
+    dazu(17, riegel, "leer\0-\0\0", 8);
+    riegel[0x0C - 4] = 1;
+    dazu(17, riegel, "Corsair\0CMH32  \0\0", 17);
+    erkennung::Bestand x;
+    CHECK(erkennung::LiesSmbios(d.data(), d.size(), x)); CHECK(x.boardHersteller == "ASRock"); CHECK(x.boardName == "X670E ?");
+    CHECK(x.ram.size() == 1); if (x.ram.size() == 1) { CHECK(x.ram[0].teil == "CMH32"); CHECK(x.ram[0].typ == 0x22); }
+    // Abgeschnitten darf es enden, wo es will; gelesen wird nie dahinter.
+    for (size_t n = 0; n < d.size(); n++) {
+        std::vector<uint8_t> kurz(d.begin(), d.begin() + n);
+        if (n >= 8) { const uint32_t l = (uint32_t)n - 8; memcpy(&kurz[4], &l, 4); }
+        erkennung::Bestand y; erkennung::LiesSmbios(kurz.data(), n, y); CHECK(y.ram.size() <= 1);
+    }
+    CHECK(!erkennung::LiesSmbios(d.data(), 20, x));     // Laenge groesser als die Daten
+}
+
 int main() {
     Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
-    Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer();
+    Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer(); Erkennung();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);
     return g_rot ? 1 : 0;

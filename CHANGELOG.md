@@ -3,6 +3,20 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.2.0] - 2026-12-28
+
+### Neu
+
+- „Hardware erkennen“: zeigt, was im Rechner steckt und wer es beleuchten kann: Mainboard mit Lichtchip, USB-Geräte,
+  Arbeitsspeicher und Grafikkarte. Vier Stufen: OneClickRGB steuert es, Windows kann es (Dynamische Beleuchtung), die Marke
+  ist bekannt, aber noch nicht steuerbar, oder keiner Lichtmarke zugeordnet. Dazu nennt es andere Lichtsoftware, die
+  gerade läuft.
+- „Bericht speichern“ legt den Befund als `daten\erkannte_hardware.json` ab, mit Modellnamen und Kennungen, ohne
+  Seriennummern. Verschickt wird nichts.
+- Dienst: Befehl `erkennen` (`docs/Dienst_Schnittstelle.md`).
+
+Die Erkennung liest nur. Weitere Marken steuern kann diese Fassung noch nicht.
+
 ## [4.1.0] - 2026-12-28
 
 ### Neu

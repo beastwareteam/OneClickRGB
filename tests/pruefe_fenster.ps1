@@ -82,6 +82,19 @@ try {
     $ab = (Dienst '"befehl":"meldungen"').bis
     Klick 1112; Pruefe 'Geraete zuruecksetzen kommt an' (Bis { (Dienst "`"befehl`":`"meldungen`",`"seit`":$ab").zeilen -match 'Reset' })
 
+    # Erkennen: liest nur, und der Bericht bleibt im eigenen Ordner.
+    function ErkFenster { $x = [IntPtr]::Zero; while (($x = [F]::FindWindowExW([IntPtr]::Zero, $x, '#32770', 'Erkannte Hardware')) -ne [IntPtr]::Zero) { if ([F]::GetWindow($x, 4) -eq $h) { return $x } }; [IntPtr]::Zero }
+    $vorErk = (Stand).nummer
+    Klick 1116; Pruefe 'Erkennen oeffnet sich' (Bis { ($script:e2 = ErkFenster) -ne [IntPtr]::Zero })
+    Pruefe 'unsichtbar wie das Hauptfenster' (-not [F]::IsWindowVisible($e2))
+    Pruefe 'und zeigt einen Befund' (Bis { [F]::Text([F]::GetDlgItem($e2, 6600)) -like 'Nur gelesen*' } 15000) ([F]::Text([F]::GetDlgItem($e2, 6600)))
+    $null = [F]::PostMessageW($e2, 0x111, [IntPtr]6502, [IntPtr]::Zero)
+    Pruefe 'der Bericht ist gespeichert' (Bis { [F]::Text([F]::GetDlgItem($e2, 6600)) -like 'Gespeichert:*' }) ([F]::Text([F]::GetDlgItem($e2, 6600)))
+    $bericht = ([F]::Text([F]::GetDlgItem($e2, 6600)) -replace '^Gespeichert: ', '')
+    Pruefe 'ohne Pfade und Seriennummern' ((Test-Path $bericht) -and [IO.File]::ReadAllText($bericht) -match '"funde"' -and [IO.File]::ReadAllText($bericht) -notmatch 'HID#|Users|serial')
+    $null = [F]::PostMessageW($e2, 0x111, [IntPtr]2, [IntPtr]::Zero); Pruefe 'und wieder zu' (Bis { -not [F]::IsWindow($e2) })
+    Pruefe 'verstellt wurde nichts' ((Stand).nummer -eq $vorErk)
+
     # Abstimmen: ein eigenes Fenster neben dem Hauptfenster, das nichts sperrt.
     $null = Dienst '"befehl":"setzen","farbe":"#0022FF"'; $null = Bis { (Hex) -eq '#0022FF' }
     function Abst { (Dienst '"befehl":"einstellungen"').abstimmung }
