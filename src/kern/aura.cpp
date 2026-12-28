@@ -1,6 +1,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "kern/geraete.h"
 
+#include <algorithm>
+
 //=============================================================================
 // DEVICE CONTROL - ASUS AURA
 // Direct HID control with 65-byte buffer (Report ID 0xEC)
@@ -36,6 +38,11 @@ static const AuraFallbackChannel AURA_FALLBACK_CHANNELS[] = {
 };
 static const int AURA_FALLBACK_COUNT =
     (int)(sizeof(AURA_FALLBACK_CHANNELS) / sizeof(AURA_FALLBACK_CHANNELS[0]));
+
+// Der Aura-Anschluss, ohne etwas zu senden.
+hid_device* SucheAura() {
+    return treiber::OeffneUsb(Devices::ASUS_VID, Devices::ASUS_AURA_PID, Devices::ASUS_USAGE_PAGE).release();
+}
 
 // Read firmware version from device
 bool ReadAsusFirmware(hid_device* dev, char* firmware) {
@@ -149,15 +156,7 @@ bool Geraete::ScanAsusHardware() {
 
     hid_init();
 
-    hid_device* dev = nullptr;
-    struct hid_device_info* devs = hid_enumerate(Devices::ASUS_VID, Devices::ASUS_AURA_PID);
-    for (auto* cur = devs; cur; cur = cur->next) {
-        if (cur->usage_page == Devices::ASUS_USAGE_PAGE) {
-            dev = hid_open_path(cur->path);
-            break;
-        }
-    }
-    hid_free_enumeration(devs);
+    hid_device* dev = SucheAura();
 
     if (!dev) {
         hid_exit();
@@ -224,15 +223,7 @@ bool Geraete::HasAsusHardwareChanged() {
     std::lock_guard<std::mutex> ioLock(io);
 
     hid_init();
-    hid_device* dev = nullptr;
-    struct hid_device_info* devs = hid_enumerate(Devices::ASUS_VID, Devices::ASUS_AURA_PID);
-    for (auto* cur = devs; cur; cur = cur->next) {
-        if (cur->usage_page == Devices::ASUS_USAGE_PAGE) {
-            dev = hid_open_path(cur->path);
-            break;
-        }
-    }
-    hid_free_enumeration(devs);
+    hid_device* dev = SucheAura();
 
     if (!dev) {
         hid_exit();
@@ -271,15 +262,7 @@ void Geraete::InitAsusHardware() {
 }
 
 hid_device* OpenAsusAura() {
-    hid_device* dev = nullptr;
-    struct hid_device_info* devs = hid_enumerate(Devices::ASUS_VID, Devices::ASUS_AURA_PID);
-    for (auto* cur = devs; cur; cur = cur->next) {
-        if (cur->usage_page == Devices::ASUS_USAGE_PAGE) {
-            dev = hid_open_path(cur->path);
-            break;
-        }
-    }
-    hid_free_enumeration(devs);
+    hid_device* dev = SucheAura();
 
     // SetGen1() - Required initialization before Direct Mode (from OpenRGB)
     if (dev) {
@@ -297,130 +280,97 @@ hid_device* OpenAsusAura() {
     return dev;
 }
 
-// Returns true only if every packet of the channel was accepted by the driver.
-// That is an *acknowledged send*, not a verified colour: Aura has no GET
-// command, so nothing here can prove what the LEDs are actually showing.
-bool SetAsusChannel(hid_device* dev, int channel, int numLEDs, uint8_t r, uint8_t g, uint8_t b) {
-    if (!dev) return false;
-
-    if (numLEDs < 1) numLEDs = 1;
-
-    int offset = 0;
-    bool allAcked = true;
-
-    while (offset < numLEDs) {
-        int count = ASUS_LEDS_PER_PACKET;
-        if (offset + count > numLEDs) count = numLEDs - offset;
-        bool last = (offset + count >= numLEDs);
-
-        // OpenRGB-style: 65-byte buffer with 0xEC as Report ID
-        uint8_t buf[65];
-        memset(buf, 0, sizeof(buf));
-
-        buf[0x00] = 0xEC;  // Report ID
-        buf[0x01] = 0x40;  // Direct mode
-        buf[0x02] = (last ? 0x80 : 0x00) | channel;
-        buf[0x03] = offset;
-        buf[0x04] = count;
-
-        for (int i = 0; i < count; i++) {
-            buf[0x05 + i*3 + 0] = r;
-            buf[0x05 + i*3 + 1] = g;
-            buf[0x05 + i*3 + 2] = b;
+namespace {
+class Aura : public treiber::Treiber {
+public:
+    Aura(treiber::Melder m, const RGBConfig& cfg, const AsusHardwareConfig& board, int nurKanal)
+        : Treiber(std::move(m)) {
+        auto nimm = [&](int i, int kanal, int leds) {
+            zonen_.push_back({kanal, leds, &cfg.aura[i], /*eigeneFarbe*/ true});
+        };
+        if (nurKanal >= 0) {
+            // Unbekannter Kanal: Nummer gleich Anschluss.
+            const bool bekannt = board.valid && nurKanal < board.numChannels;
+            nimm(nurKanal, bekannt ? board.channels[nurKanal].directChannel : nurKanal,
+                 bekannt ? board.channels[nurKanal].ledCount : 120);
+            return;
         }
-
-        if (hid_write(dev, buf, 65) < 0) allAcked = false;
-        Sleep(2);
-        offset += count;
+        const int n = !board.valid ? AURA_FALLBACK_COUNT
+                    : board.numChannels > AURA_CONFIG_CHANNELS ? AURA_CONFIG_CHANNELS : board.numChannels;
+        for (int i = 0; i < n; i++) {
+            if (!cfg.aura[i].enabled) continue;
+            if (board.valid) nimm(i, board.channels[i].directChannel, board.channels[i].ledCount);
+            else             nimm(i, AURA_FALLBACK_CHANNELS[i].channel, AURA_FALLBACK_CHANNELS[i].leds);
+        }
     }
 
-    return allAcked;
-}
+    bool Oeffne() override {
+        dev_.reset(OpenAsusAura());
+        if (!dev_) Melde(L"[ASUS Aura] Not found");
+        return dev_ != nullptr;
+    }
+    bool Naechste(treiber::Zone& z) override {
+        if (naechste_ >= zonen_.size()) return false;
+        z = zonen_[naechste_++];
+        return true;
+    }
+    // Returns true only if every packet of the channel was accepted by the driver.
+    // That is an *acknowledged send*, not a verified colour: Aura has no GET
+    // command, so nothing here can prove what the LEDs are actually showing.
+    bool Schreibe(const treiber::Zone& z, const treiber::Bild& bild, const treiber::Auftrag&) override {
+        const int leds = (int)bild.size();
+        bool allAcked = true;
+        for (int offset = 0; offset < leds; offset += ASUS_LEDS_PER_PACKET) {
+            const int count = std::min(ASUS_LEDS_PER_PACKET, leds - offset);
+            const bool last = offset + count >= leds;
 
-// The single funnel for every Aura colour write: startup apply, slider preview,
-// presets, profile load, resume after standby, and the test dialog all end up
-// here. Because the override/global decision lives in ResolveChannelColor, no
-// caller can accidentally bypass it.
-//
-// setCount counts *acknowledged sends*, not verified colours - see
-// SetAsusChannel. attemptCount, if given, counts the channels that were
-// actually tried, so a status line can say "3/5" instead of implying that the
-// missing two were fine.
-void Geraete::ApplyAsusChannelColor(hid_device* dev, int auraIndex, int directChannel, int ledCount,
-                                  uint8_t baseR, uint8_t baseG, uint8_t baseB, bool applyCorrection,
-                                  bool respectGlobalEnable,
-                                  int& setCount, int* attemptCount,
-                                  bool ignoreOverride) {
-    if (!dev) return;
-    if (auraIndex < 0 || auraIndex >= AURA_CONFIG_CHANNELS) return;
-    if (respectGlobalEnable && !cfg.aura[auraIndex].enabled) return;
-
-    if (attemptCount) (*attemptCount)++;
-
-    uint8_t cr = baseR, cg = baseG, cb = baseB;
-    if (applyCorrection) {
-        ResolveChannelColor(cfg.aura[auraIndex], baseR, baseG, baseB, cr, cg, cb,
-                            ignoreOverride);
-    } else if (cfg.aura[auraIndex].override_active && !ignoreOverride) {
-        // No correction requested, but the override still decides the source
-        // colour - otherwise an overridden channel would jump to the global
-        // colour on this path.
-        cr = cfg.aura[auraIndex].override_r;
-        cg = cfg.aura[auraIndex].override_g;
-        cb = cfg.aura[auraIndex].override_b;
+            uint8_t buf[65] = {0};
+            buf[0x00] = 0xEC;  // Report ID
+            buf[0x01] = 0x40;  // Direct mode
+            buf[0x02] = (uint8_t)((last ? 0x80 : 0x00) | z.adresse);
+            buf[0x03] = (uint8_t)offset;
+            buf[0x04] = (uint8_t)count;
+            for (int i = 0; i < count; i++) {
+                buf[0x05 + i*3 + 0] = bild[offset + i].r;
+                buf[0x05 + i*3 + 1] = bild[offset + i].g;
+                buf[0x05 + i*3 + 2] = bild[offset + i].b;
+            }
+            if (hid_write(dev_.get(), buf, 65) < 0) allAcked = false;
+            Sleep(2);
+        }
+        return allAcked;
+    }
+    Ergebnis Schliesse(int versucht, int angenommen) override {
+        dev_.reset();
+        // Aura has no GET command (see the note at AURA_FALLBACK_CHANNELS), so the
+        // strongest true statement is "the driver took the packets". CLAUDE.md
+        // rule 1 forbids calling that "set".
+        wchar_t buf[128];
+        swprintf(buf, 128, L"[ASUS Aura] %d/%d Kan\u00E4le geschrieben (ohne Read-back - nicht verifiziert)",
+                 angenommen, versucht);
+        Melde(buf);
+        // "Every channel I tried was acked." All channels switched off means
+        // versucht == 0 -> nothing was tried, so there is nothing to report as
+        // failed; the 0/0 in the status line says so plainly.
+        return angenommen == versucht ? Ergebnis::Gesendet : Ergebnis::Fehler;
     }
 
-    if (SetAsusChannel(dev, directChannel, ledCount, cr, cg, cb)) setCount++;
+private:
+    std::vector<treiber::Zone> zonen_;
+    size_t       naechste_ = 0;
+    treiber::Hid dev_;
+};
+} // namespace
+
+std::unique_ptr<treiber::Treiber> Geraete::AuraTreiber(bool melden, int nurKanal) {
+    return std::make_unique<Aura>(melden ? melde_ : Meldung(), cfg, asus, nurKanal);
 }
 
-// ignoreOverride ist der Ausschaltweg (siehe ResolveChannelColor). Vorgabe
-// false, damit jede bestehende Aufrufstelle sich exakt wie bisher verhaelt.
+// ignoreOverride ist der Ausschaltweg (siehe ResolveChannelColor).
 bool Geraete::SetAsusAura(uint8_t r, uint8_t g, uint8_t b, bool ignoreOverride) {
     if (DryRunSkip(L"ASUS Aura")) return false;
-
-    hid_device* dev = OpenAsusAura();
-    if (!dev) {
-        Melde(L"[ASUS Aura] Not found");
-        return false;
-    }
-
-    int setCount = 0;
-    int attempted = 0;
-
-    // Use hardware config if available
-    if (asus.valid) {
-        int maxAuraChannels = asus.numChannels;
-        if (maxAuraChannels > AURA_CONFIG_CHANNELS) maxAuraChannels = AURA_CONFIG_CHANNELS;
-        for (int i = 0; i < maxAuraChannels; i++) {
-            ApplyAsusChannelColor(dev, i,
-                asus.channels[i].directChannel,
-                asus.channels[i].ledCount,
-                r, g, b,
-                true,
-                true,
-                setCount, &attempted, ignoreOverride);
-        }
-    } else {
-        for (int i = 0; i < AURA_FALLBACK_COUNT; i++) {
-            ApplyAsusChannelColor(dev, i, AURA_FALLBACK_CHANNELS[i].channel,
-                                  AURA_FALLBACK_CHANNELS[i].leds,
-                                  r, g, b, true, true, setCount, &attempted, ignoreOverride);
-        }
-    }
-
-    hid_close(dev);
-
-    // Aura has no GET command (see the note at AURA_FALLBACK_CHANNELS), so the
-    // strongest true statement is "the driver took the packets". CLAUDE.md
-    // rule 1 forbids calling that "set".
-    wchar_t buf[128];
-    swprintf(buf, 128, L"[ASUS Aura] %d/%d Kan\u00E4le geschrieben (ohne Read-back - nicht verifiziert)",
-             setCount, attempted);
-    Melde(buf);
-    // "Every channel I tried was acked." All channels switched off means
-    // attempted == 0 -> nothing was tried, so there is nothing to report as
-    // failed; the 0/0 in the status line says so plainly.
-    return (setCount == attempted);
+    auto t = AuraTreiber(true, -1);
+    return treiber::Fahre(*t, {{r, g, b}, 0, 0, 0, ignoreOverride}) == Ergebnis::Gesendet;
 }
 
 // Quick update for live preview (single call, no status messages)
@@ -428,75 +378,26 @@ void Geraete::SetAsusAuraQuick(uint8_t r, uint8_t g, uint8_t b) {
     if (DryRunSkip(L"ASUS Aura (Vorschau)")) return;
 
     std::lock_guard<std::mutex> ioLock(io);
-
     hid_init();
-    hid_device* dev = OpenAsusAura();
-    if (!dev) {
-        hid_exit();
-        return;
-    }
-
-    // Use hardware config if available
-    if (asus.valid) {
-        int maxAuraChannels = asus.numChannels;
-        if (maxAuraChannels > AURA_CONFIG_CHANNELS) maxAuraChannels = AURA_CONFIG_CHANNELS;
-        for (int i = 0; i < maxAuraChannels; i++) {
-            int ignoredCount = 0;
-            ApplyAsusChannelColor(dev, i,
-                asus.channels[i].directChannel,
-                asus.channels[i].ledCount,
-                r, g, b,
-                true,
-                true,
-                ignoredCount);
-        }
-    } else {
-        for (int i = 0; i < AURA_FALLBACK_COUNT; i++) {
-            int ignoredCount = 0;
-            ApplyAsusChannelColor(dev, i, AURA_FALLBACK_CHANNELS[i].channel,
-                                  AURA_FALLBACK_CHANNELS[i].leds,
-                                  r, g, b, true, true, ignoredCount);
-        }
-    }
-
-    hid_close(dev);
+    auto t = AuraTreiber(false, -1);
+    treiber::Fahre(*t, {{r, g, b}});
     hid_exit();
 }
 
 // Test a single ASUS channel with a specific color
 // 'channel' is the UI index (0, 1, 2...), we map it to the actual direct_channel
 bool Geraete::TestAsusChannel(int channel, uint8_t r, uint8_t g, uint8_t b) {
-    // The last public setter that had no dry-run guard. The caller has already
-    // written the value to the settings by the time we get here, so --dry-run
-    // suppresses the HID write only - the setting itself is still stored.
+    // The caller has already written the value to the settings by the time we get
+    // here, so --dry-run suppresses the HID write only - the setting itself is
+    // still stored.
     if (DryRunSkip(L"ASUS Aura (Testmen\u00FC)")) return false;
 
     std::lock_guard<std::mutex> ioLock(io);
-
-    if (channel < 0 || channel >= AURA_CONFIG_CHANNELS) {
-        return false;
-    }
+    if (channel < 0 || channel >= AURA_CONFIG_CHANNELS) return false;
 
     hid_init();
-    hid_device* dev = OpenAsusAura();
-    if (!dev) {
-        hid_exit();
-        return false;
-    }
-
-    // Get LED count and direct channel from hardware config
-    int ledCount = 120;
-    int directChannel = channel;  // Default: use index as channel
-
-    if (asus.valid && channel < asus.numChannels) {
-        ledCount = asus.channels[channel].ledCount;
-        directChannel = asus.channels[channel].directChannel;
-    }
-
-    int setCount = 0;
-    ApplyAsusChannelColor(dev, channel, directChannel, ledCount, r, g, b, true, false, setCount);
-
-    hid_close(dev);
+    auto t = AuraTreiber(false, channel);
+    const Ergebnis e = treiber::Fahre(*t, {{r, g, b}});
     hid_exit();
-    return (setCount > 0);
+    return e == Ergebnis::Gesendet;
 }

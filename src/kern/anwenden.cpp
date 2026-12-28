@@ -61,15 +61,7 @@ void Geraete::FullHIDReset(bool enableRAM) {
     Sleep(200);
 
     // Open ASUS Aura device
-    hid_device* dev = nullptr;
-    struct hid_device_info* devs = hid_enumerate(Devices::ASUS_VID, Devices::ASUS_AURA_PID);
-    for (auto* cur = devs; cur; cur = cur->next) {
-        if (cur->usage_page == Devices::ASUS_USAGE_PAGE) {
-            dev = hid_open_path(cur->path);
-            break;
-        }
-    }
-    hid_free_enumeration(devs);
+    hid_device* dev = SucheAura();
 
     if (dev) {
         uint8_t buf[65];

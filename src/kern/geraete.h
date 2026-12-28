@@ -241,8 +241,8 @@ inline Lichtstand LichtstandAus(const RGBConfig& cfg) {
 bool ReadAsusFirmware(hid_device* dev, char* firmware);
 bool ReadAsusConfigTable(hid_device* dev, uint8_t* configTable);
 void ParseAsusConfig(AsusHardwareConfig& cfg);
+hid_device* SucheAura();
 hid_device* OpenAsusAura();
-bool SetAsusChannel(hid_device* dev, int channel, int numLEDs, uint8_t r, uint8_t g, uint8_t b);
 hid_device* OpenRival600();
 void SSWriteZone(hid_device* dev, uint8_t zoneBit, uint8_t r, uint8_t g, uint8_t b);
 int EVisionQuery(hid_device* dev, uint8_t cmd, uint16_t offset, const uint8_t* idata, uint8_t size, uint8_t* odata);
@@ -293,7 +293,6 @@ public:
     bool LoadAsusHardwareConfig();
     bool HasAsusHardwareChanged();
     void InitAsusHardware();
-    void ApplyAsusChannelColor(hid_device* dev, int auraIndex, int directChannel, int ledCount, uint8_t baseR, uint8_t baseG, uint8_t baseB, bool applyCorrection, bool respectGlobalEnable, int& setCount, int* attemptCount = nullptr, bool ignoreOverride = false);
     bool SetAsusAura(uint8_t r, uint8_t g, uint8_t b, bool ignoreOverride = false);
     void SetAsusAuraQuick(uint8_t r, uint8_t g, uint8_t b);
     bool SetSteelSeries(uint8_t r, uint8_t g, uint8_t b);
@@ -313,6 +312,8 @@ public:
     bool TestAsusChannel(int channel, uint8_t r, uint8_t g, uint8_t b);
 
 private:
+    // nurKanal >= 0: genau dieser Kanal, auch wenn er abgeschaltet ist.
+    std::unique_ptr<treiber::Treiber> AuraTreiber(bool melden, int nurKanal);
     std::unique_ptr<treiber::Treiber> MausTreiber();
 
     void Melde(const wchar_t* text) { if (melde_) melde_(text); }
