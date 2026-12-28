@@ -45,6 +45,10 @@ struct Fund {
 Bestand           Lies();
 std::vector<Fund> Ordne(const Bestand& b);
 
+// true: die Riegel sind bekannt, und keiner davon ist einer, den der Treiber kennt.
+// Nicht lesbar ist nicht fremd.
+bool RamFremd(const Bestand& b);
+
 // Rohdaten von GetSystemFirmwareTable('RSMB'). false: nicht lesbar.
 bool LiesSmbios(const uint8_t* d, size_t n, Bestand& b);
 

@@ -125,7 +125,10 @@ void Steuerung::Start() {
         if (ablage::Da(Datei())) cfg_.Load(Datei());
         else { cfg_.Load(opt_.frueher); cfg_.Save(Datei()); }
     }
-    if (!opt_.trocken) geraete_.InitAsusHardware();
+    if (!opt_.trocken) {
+        geraete_.ramFremd = erkennung::RamFremd(opt_.lies());
+        geraete_.InitAsusHardware();
+    }
     board_ = geraete_.asus;
     {
         std::lock_guard<std::mutex> l(m_);

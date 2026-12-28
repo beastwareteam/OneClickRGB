@@ -296,6 +296,7 @@ public:
     std::atomic<bool> applying{false};
 
     AsusHardwareConfig asus;          // was das Board zuletzt gemeldet hat
+    bool               ramFremd = false;   // kein G.Skill-DDR5 verbaut: den SMBus nicht anfassen
     std::wstring       ablage;        // Ordner dafuer; leer: jedes Mal neu fragen, nichts schreiben
     KbVerifyResult     tastaturBefund;
     EdgeVerifyResult   kantenBefund;

@@ -29,8 +29,14 @@ static bool Tastatur(int r, int g, int b) {
     const uint8_t* t = aufz::tastatur.speicher;
     return t[6] == r && t[7] == g && t[8] == b;
 }
+static erkennung::Bestand Eigener() { erkennung::Bestand b; b.ram = { {"G Skill Intl", "F5-6800", 0x22} }; return b; }
+static std::string Aufzeichnung() {
+    std::string alles;
+    aufz::Schliesse(); { std::ifstream f(kDatei); std::getline(f, alles, '\0'); } aufz::Oeffne(kDatei);
+    return alles;
+}
 static Steuerung::Optionen Optionen(unsigned abstand = 0, bool trocken = false) {
-    Steuerung::Optionen o; o.dateien = false; o.abstandMs = abstand; o.trocken = trocken; return o;
+    Steuerung::Optionen o; o.dateien = false; o.abstandMs = abstand; o.trocken = trocken; o.lies = Eigener; return o;
 }
 static void Anfang() { aufz::AllesNeu(); aufz::tastatur.speicher[0] = 0; NeuZaehlen(); }
 
@@ -455,6 +461,12 @@ static void Erkennung() {
     CHECK(Fund(r, "NVIDIA GeForce RTX 4070")["marke"] == "Gigabyte"); CHECK(Fund(r, "Karte")["marke"] == "ABCD");
     CHECK(r["programme"][0] == "MSI Mystic Light"); CHECK(r["nicht_gelesen"].empty());
     for (const auto& x : r["funde"]) CHECK(!x.contains("geraet"));
+
+    // Fremder Arbeitsspeicher: kein Zugriff auf den SMBus, auch kein lesender.
+    NeuZaehlen(); r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0A0B0C\"");
+    CHECK(r["ergebnis"]["ram"] == "fehler"); CHECK(r["ergebnis"]["aura"] == "gesendet");
+    CHECK(Aufzeichnung().find("smbus") == std::string::npos); CHECK(Tu(s, "\"befehl\":\"meldungen\"").dump().find("SMBus bleibt") != std::string::npos);
+    CHECK(!erkennung::RamFremd(erkennung::Bestand{}));      // nicht lesbar ist nicht fremd
     CHECK(Fehler(Tu(s, "\"befehl\":\"erkennen\",\"warten\":false"), "unbekanntes_feld"));
 
     // Der Rechner, fuer den OneClickRGB gebaut ist.
@@ -498,8 +510,38 @@ static void Erkennung() {
     CHECK(!erkennung::LiesSmbios(d.data(), 20, x));     // Laenge groesser als die Daten
 }
 
+// Ein Geraet mit drei Zonen; die zweite lehnt ab.
+struct Muster : treiber::Treiber {
+    explicit Muster(bool da) : Treiber(nullptr), da(da) {}
+    bool da; int n = 0; std::string weg;
+    std::vector<treiber::Bild> bilder;
+    ChannelConfig c;
+    bool Oeffne() override { weg += "o"; Melde(L"ohne Empfaenger"); return da; }
+    bool Naechste(treiber::Zone& z) override {
+        CHECK(z.abstimmung == nullptr && z.leds == 1 && !z.eigeneFarbe);     // jede Zone beginnt leer
+        if (n == 3) return false;
+        z.adresse = n; z.leds = n * 3; z.abstimmung = n ? &c : nullptr; z.eigeneFarbe = n == 2; n++;
+        return true;
+    }
+    bool Schreibe(const treiber::Zone& z, const treiber::Bild& b, const treiber::Auftrag&) override {
+        weg += std::to_string(z.adresse); bilder.push_back(b); return z.adresse != 1;
+    }
+    Ergebnis Schliesse(int v, int a) override { weg += "s"; CHECK(v == 3); CHECK(a == 2); return Ergebnis::Gesendet; }
+};
+static void Ablauf() {
+    Muster m(true);
+    m.c.red_adjust = 50; m.c.override_active = true; m.c.override_r = 200; m.c.override_g = 7; m.c.override_b = 9;
+    CHECK(treiber::Fahre(m, {{100, 20, 30}}) == Ergebnis::Gesendet); CHECK(m.weg == "o012s");
+    CHECK(m.bilder[0].size() == 1); CHECK(m.bilder[1].size() == 3); CHECK(m.bilder[2].size() == 6);     // eine Farbe je LED, mindestens eine
+    CHECK(m.bilder[0][0].r == 100); CHECK(m.bilder[1][2].r == 50); CHECK(m.bilder[1][2].g == 20);
+    CHECK(m.bilder[2][5].r == 100); CHECK(m.bilder[2][5].g == 7);
+    Muster aus(true); aus.c = m.c;
+    treiber::Fahre(aus, {{0, 0, 0}, 0, 0, 0, true}); CHECK(aus.bilder[2][0].g == 0);
+    Muster weg(false); CHECK(treiber::Fahre(weg, {}) == Ergebnis::Fehler); CHECK(weg.weg == "o");
+}
+
 int main() {
-    Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
+    Ablauf(); Ablage(); Einstellungen(); Setzt(); AusUndZurueck(); Standby(); SchlafenGegenAnwenden(); GeraeteFehlen(); WeistAb(); Grenzen(); Trocken(); ListeUndEnde();
     Kanaele(); Abstimmen(); Tasten(); MeldungenUndNummer(); Erkennung();
     aufz::Schliesse();
     printf(g_rot ? "FEHLER  Dienst: %d Pruefungen, %d falsch\n" : "OK      Dienst: %d Pruefungen, %d falsch\n", g_n, g_rot);

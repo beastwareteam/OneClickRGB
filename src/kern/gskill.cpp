@@ -12,9 +12,15 @@
 namespace {
 class GSkill : public treiber::Treiber {
 public:
-    GSkill(treiber::Melder m, const RGBConfig& cfg) : Treiber(std::move(m)), cfg_(cfg) {}
+    GSkill(treiber::Melder m, const RGBConfig& cfg, bool fremd) : Treiber(std::move(m)), cfg_(cfg), fremd_(fremd) {}
 
     bool Oeffne() override {
+        // Schon die Frage nach dem Namen schreibt auf den SMBus. Bei fremden Riegeln
+        // koennte an diesen Adressen etwas anderes antworten.
+        if (fremd_) {
+            Melde(L"[G.Skill] Kein G.Skill-DDR5 verbaut, SMBus bleibt unber\u00FChrt");
+            return false;
+        }
         const wchar_t* grund = bus_.Oeffne();
         if (grund && *grund) Melde((std::wstring(L"[G.Skill] ") + grund).c_str());
         return !grund;
@@ -74,6 +80,7 @@ private:
     }
 
     const RGBConfig& cfg_;
+    const bool       fremd_;
     Smbus   bus_;
     uint8_t adresse_ = 0x70;
     int     riegel_ = 0;
@@ -81,7 +88,7 @@ private:
 } // namespace
 
 std::unique_ptr<treiber::Treiber> Geraete::RamTreiber() {
-    return std::make_unique<GSkill>(melde_, cfg);
+    return std::make_unique<GSkill>(melde_, cfg, ramFremd);
 }
 
 bool Geraete::SetGSkillRAM(uint8_t r, uint8_t g, uint8_t b) {

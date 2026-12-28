@@ -25,6 +25,7 @@
 |------|-------------|
 | `src/oneclick_rgb_complete.cpp` | The window |
 | `src/kern/` | Device protocols, the only code that writes to devices |
+| `src/kern/treiber.h` | The common path every device driver follows; start here to add one |
 | `src/dienst/` | Service, pipe, scheduled task |
 | `src/mess/` | Measuring and test tool |
 | `src/themes.h` | Theme system (Dark/Light/Colorblind) |

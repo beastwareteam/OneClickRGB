@@ -249,4 +249,10 @@ std::vector<Fund> Ordne(const Bestand& b) {
     return l;
 }
 
+bool RamFremd(const Bestand& b) {
+    if (b.ram.empty()) return false;
+    for (const auto& f : Ordne(b)) if (!strcmp(f.geraet, "ram")) return false;
+    return true;
+}
+
 } // namespace erkennung

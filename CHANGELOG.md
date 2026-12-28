@@ -3,6 +3,15 @@
 Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nummer;
 `tests\pruefe_version.ps1` vergleicht beides.
 
+## [4.2.1] - 2026-12-28
+
+### Geändert
+
+- Der Arbeitsspeicher wird nur noch angesprochen, wenn G.Skill mit DDR5 verbaut ist. Bei anderen Riegeln bleibt der SMBus
+  unberührt, und das Protokoll nennt den Grund. Lässt sich die Bestückung nicht lesen, bleibt es wie bisher.
+- Innen: Alle Geräte gehen denselben Weg (öffnen, vorbereiten, Farben je Zone schreiben, abschließen, zurücklesen). An den
+  gesendeten Bytes ändert sich nichts; 58 aufgezeichnete Fälle sind gleich mit v3.6.0.
+
 ## [4.2.0] - 2026-12-28
 
 ### Neu
