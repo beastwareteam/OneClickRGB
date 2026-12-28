@@ -49,11 +49,18 @@ inline bool LiesFarbe(const std::string& s, uint8_t& r, uint8_t& g, uint8_t& b) 
     return true;
 }
 
-// Die Abstimmung eines Geraets als [{"bei","farbe"}].
+// Der Name eines Themas kommt von aussen: kurz, und nichts, was eine Zeile bricht.
+inline bool ThemaGut(const std::string& s) {
+    return !s.empty() && s.size() <= 80 && std::none_of(s.begin(), s.end(), [](char c) { return (unsigned char)c < 32; });
+}
+
+// Die Abstimmung eines Geraets als [{"bei","farbe","thema"}]; ohne Thema fehlt das Feld.
 inline json Punkte(const Abstimmung& a) {
     json l = json::array();
-    for (const auto& p : a.punkte)
+    for (const auto& p : a.punkte) {
         l.push_back({ {"bei", Farbe(p.von[0], p.von[1], p.von[2])}, {"farbe", Farbe(p.nach[0], p.nach[1], p.nach[2])} });
+        if (!p.thema.empty()) l.back()["thema"] = p.thema;
+    }
     return l;
 }
 inline bool LiesPunkte(const json& l, Abstimmung& a) {
@@ -62,10 +69,37 @@ inline bool LiesPunkte(const json& l, Abstimmung& a) {
         uint8_t von[3], nach[3];
         if (!LiesFarbe(p.at("bei").get<std::string>(), von[0], von[1], von[2]) ||
             !LiesFarbe(p.at("farbe").get<std::string>(), nach[0], nach[1], nach[2])) return false;
-        neu.Merke(von, nach);
+        neu.Merke(von, nach, p.value("thema", ""));
     }
-    a = neu;
+    a.punkte = neu.punkte;
     return true;
+}
+
+// Was fuer alle Farben gilt.
+struct Korrekturfeld { const char* id; int ChannelConfig::* wert; int hoechstens, neutral; };
+inline const Korrekturfeld kKorrektur[] = {
+    {"r", &ChannelConfig::red_adjust, 200, 100}, {"g", &ChannelConfig::green_adjust, 200, 100}, {"b", &ChannelConfig::blue_adjust, 200, 100},
+    {"absenkung", &ChannelConfig::absenkung, 200, 0}, {"helligkeit", &ChannelConfig::brightness, 100, 100},
+};
+inline json Korrektur(const ChannelConfig& c) {
+    json k;
+    for (const auto& f : kKorrektur) k[f.id] = c.*f.wert;
+    return k;
+}
+// r, g und b muessen da sein; ein Dienst vor 4.1 nennt die uebrigen nicht.
+inline void LiesKorrektur(const json& k, ChannelConfig& c) {
+    for (const auto& f : kKorrektur) {
+        const std::string id = f.id;
+        c.*f.wert = id.size() == 1 ? k.at(id).get<int>() : k.value(id, f.neutral);
+    }
+}
+
+// Was ein Geraet bei der gemeinsamen Farbe bekommt, auch wenn es gerade abgewaehlt ist.
+inline std::string Bekommt(ChannelConfig c, const std::string& thema, uint8_t r, uint8_t g, uint8_t b) {
+    c.enabled = true;
+    c.abstimmung.thema = thema;
+    ResolveChannelColor(c, r, g, b, r, g, b);
+    return Farbe(r, g, b);
 }
 
 } // namespace namen

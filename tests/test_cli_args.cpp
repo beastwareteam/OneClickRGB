@@ -440,54 +440,57 @@ static void TestRenderCheckAndConfirm() {
 // setting surviving until the next slider move and no longer.
 static void TestAbstimmung() {
     group("Abstimmung");
-    auto misst = [](const Abstimmung& a, int r, int g, int b) {
+    ChannelConfig c;
+    auto misst = [&](int r, int g, int b) {
         uint8_t x = (uint8_t)r, y = (uint8_t)g, z = (uint8_t)b;
-        a.Wende(x, y, z);
+        c.Faerbe(x, y, z);
         return (x << 16) | (y << 8) | z;
     };
-    Abstimmung a;
-    CHECK_EQ(misst(a, 0x12, 0x34, 0x56), 0x123456);
+    CHECK_EQ(misst(0x12, 0x34, 0x56), 0x123456);
 
-    // Ein Blau mit weniger Gruen: genau so, dunkler ebenso, aehnliche ziehen mit.
-    const uint8_t blau[3] = {0, 34, 255}, satt[3] = {0, 3, 255}, schwarz[3] = {0, 0, 0};
+    // Ein Punkt gilt genau bei seiner Farbe, der Nachbar bleibt, wie er ist.
+    const uint8_t blau[3] = {0, 34, 255}, satt[3] = {0, 3, 255}, tief[3] = {0, 9, 200}, schwarz[3] = {0, 0, 0};
+    Abstimmung& a = c.abstimmung;
     CHECK(a.Merke(blau, satt));
-    CHECK_EQ(misst(a, 0, 34, 255), 0x0003FF);
-    CHECK_EQ(misst(a, 0, 17, 128), 0x000180);   // 3 * 128 / 255 = 1,5, knapp darunter
-    const int nah = (misst(a, 0, 60, 255) >> 8) & 0xFF;
-    CHECK(nah > 3 && nah < 30);
-    // Mehr Gruen bleibt mehr Gruen, auch ueber den ganzen Weg bis Cyan.
+    CHECK_EQ(misst(0, 34, 255), 0x0003FF); CHECK_EQ(misst(0, 35, 255), 0x0023FF); CHECK_EQ(misst(0, 17, 128), 0x001180);
+    CHECK(!a.Merke(schwarz, satt)); CHECK_EQ((int)a.punkte.size(), 1); CHECK_EQ(misst(0, 0, 0), 0);
+
+    // Mit Thema nur unter diesem, auch bei derselben Farbe; ohne eigenen Punkt gilt der der Farbe.
+    CHECK(a.Merke(blau, tief, "ozean")); CHECK_EQ((int)a.punkte.size(), 2);
+    CHECK_EQ(misst(0, 34, 255), 0x0003FF);
+    a.thema = "ozean"; CHECK_EQ(misst(0, 34, 255), 0x0009C8);
+    a.thema = "wald";  CHECK_EQ(misst(0, 34, 255), 0x0003FF);
+    a.thema = "ozean"; CHECK(a.Vergiss(blau)); CHECK_EQ(misst(0, 34, 255), 0x0009C8);
+    CHECK(!a.Vergiss(blau)); CHECK(a.Vergiss(blau, "ozean")); CHECK_EQ(misst(0, 34, 255), 0x0022FF);
+    a.thema.clear();
+
+    // Dauerhaft: jede Farbe. Volle Anteile und Null bleiben, dazwischen geht es zurueck.
+    c.absenkung = 120;
+    CHECK_EQ(misst(0, 34, 255), 0x0003FF); CHECK_EQ(misst(255, 255, 255), 0xFFFFFF); CHECK_EQ(misst(0, 0, 0), 0);
     int vorher = 0;
     bool steigt = true;
-    for (int g = 0; g < 256; g++) { const int w = (misst(a, 0, g, 255) >> 8) & 0xFF; steigt = steigt && w >= vorher; vorher = w; }
+    for (int g = 0; g < 256; g++) { const int w = (misst(0, g, 255) >> 8) & 0xFF; steigt = steigt && w >= vorher && w <= g; vorher = w; }
     CHECK(steigt); CHECK_EQ(vorher, 255);
-    // Fremde Farben und "aus" bleiben unberuehrt.
-    CHECK_EQ(misst(a, 0x86, 0xFF, 0x10), 0x86FF10); CHECK_EQ(misst(a, 255, 255, 255), 0xFFFFFF);
-    CHECK_EQ(misst(a, 255, 0, 0), 0xFF0000); CHECK_EQ(misst(a, 0, 0, 0), 0);
-    CHECK(!a.Merke(schwarz, satt)); CHECK_EQ((int)a.punkte.size(), 1);
+    c.green_adjust = 50; c.brightness = 50; CHECK_EQ(misst(255, 255, 255), 0x7F3F7F);
+    // Der Punkt kommt trotzdem genau so an, wie er eingestellt wurde.
+    CHECK(a.Merke(blau, tief)); CHECK_EQ(misst(0, 34, 255), 0x0009C8);
+    c.enabled = false; CHECK_EQ(misst(0, 34, 255), 0); c.enabled = true;
 
-    // Zwei Punkte stoeren einander nicht, und jeder trifft genau.
-    const uint8_t gelbgruen[3] = {0x86, 0xFF, 0x10}, waermer[3] = {0xC0, 0xB0, 0x00};
-    CHECK(a.Merke(gelbgruen, waermer));
-    CHECK_EQ(misst(a, 0x86, 0xFF, 0x10), 0xC0B000); CHECK_EQ(misst(a, 0, 34, 255), 0x0003FF);
-    // Neu eingestellt ersetzt, vergessen nimmt zurueck.
-    CHECK(a.Merke(blau, blau)); CHECK_EQ((int)a.punkte.size(), 2); CHECK_EQ(misst(a, 0, 34, 255), 0x0022FF);
-    CHECK(a.Vergiss(blau)); CHECK(!a.Vergiss(blau)); CHECK_EQ((int)a.punkte.size(), 1);
-    // Voll ist voll: der aelteste geht.
-    for (int i = 1; i <= 30; i++) { const uint8_t v[3] = {(uint8_t)i, 0, 0}; a.Merke(v, satt); }
-    CHECK_EQ((int)a.punkte.size(), (int)Abstimmung::kHoechstens); CHECK_EQ(a.punkte.back().von[0], 30); CHECK_EQ(a.punkte.front().von[0], 7);
+    // Neu eingestellt ersetzt. Voll ist voll: der aelteste geht.
+    CHECK(a.Merke(blau, blau)); CHECK_EQ((int)a.punkte.size(), 1); CHECK_EQ(misst(0, 34, 255), 0x0022FF);
+    const int n = (int)Abstimmung::kHoechstens;
+    for (int i = 1; i <= n + 6; i++) { const uint8_t v[3] = {(uint8_t)i, 0, 0}; a.Merke(v, satt); }
+    CHECK_EQ((int)a.punkte.size(), n); CHECK_EQ(a.punkte.back().von[0], n + 6); CHECK_EQ(a.punkte.front().von[0], 7);
 
-    // Im Kanal: vor der Korrektur, und eine feste Farbe bleibt fest.
-    ChannelConfig c;
-    c.abstimmung.Merke(blau, satt);
-    c.blue_adjust = 50;
+    // Im Kanal: eine feste Farbe geht vor, die dauerhafte Korrektur gilt auch fuer sie.
+    ChannelConfig k;
+    k.abstimmung.Merke(blau, tief);
+    k.absenkung = 120;
     uint8_t r = 0, g = 0, b = 0;
-    ResolveChannelColor(c, 0, 34, 255, r, g, b);
-    CHECK_EQ(g, 3); CHECK_EQ(b, 127);
-    c.override_active = true; c.override_r = 0; c.override_g = 34; c.override_b = 255;
-    ResolveChannelColor(c, 9, 9, 9, r, g, b);
-    CHECK_EQ(g, 34);
-    ResolveChannelColor(c, 0, 0, 0, r, g, b, true);
-    CHECK_EQ(r + g + b, 0);
+    ResolveChannelColor(k, 0, 34, 255, r, g, b); CHECK_EQ(g, 9); CHECK_EQ(b, 200);
+    k.override_active = true; k.override_r = 0; k.override_g = 34; k.override_b = 255;
+    ResolveChannelColor(k, 9, 9, 9, r, g, b); CHECK_EQ(g, 3); CHECK_EQ(b, 255);
+    ResolveChannelColor(k, 0, 0, 0, r, g, b, true); CHECK_EQ(r + g + b, 0);
 }
 
 static void TestResolveChannelColor() {

@@ -7,10 +7,14 @@ Die Version steht in `src/version.h`. Jeder Abschnitt hier trägt genau diese Nu
 
 ### Neu
 
-- „Abstimmen“: Jedes Gerät lässt sich für jede Farbe eigens einstellen, die Aura-Kanäle auch einzeln. Regler für Rot, Grün
-  und Blau sowie für Farbton, Sättigung und Helligkeit. Kommt die Farbe wieder, egal ob aus dem Fenster, einem Profil oder
-  einem anderen Programm, bekommt das Gerät die abgestimmte. Ähnliche Farben ziehen mit, fremde nicht.
-- Dienst: Befehl `abstimmen` (`docs/Dienst_Schnittstelle.md`).
+- „Abstimmen“: Jedes Gerät lässt sich eigens einstellen, die Aura-Kanäle auch einzeln. „Gilt für“ sagt, wofür:
+  - „Nur diese Farbe“: Kommt sie wieder, egal ob aus dem Fenster, einem Profil oder einem anderen Programm, bekommt das Gerät
+    genau die abgestimmte. Andere Farben bleiben unberührt.
+  - „Alle Farben, dauerhaft“: Rot, Grün, Blau und Helligkeit in Prozent, dazu die „Absenkung“. Sie nimmt Beimischungen zurück
+    und lässt volle Farbanteile stehen.
+  - „Nur das Thema …“: erscheint, wenn ein anderes Programm sein Thema nennt. Zwei Themen mit derselben Farbe lassen sich so
+    verschieden einstellen.
+- Dienst: Befehl `abstimmen`, bei `setzen` das Feld `thema` (`docs/Dienst_Schnittstelle.md`).
 
 ### Geändert
 

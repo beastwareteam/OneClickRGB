@@ -35,8 +35,9 @@ will, nimmt den Installer.
 FARBEN ABSTIMMEN
 ----------------
 Sieht eine Farbe auf einem Gerät anders aus als auf den übrigen: Farbe wählen,
-"Abstimmen" klicken, Gerät wählen und an den Reglern ziehen, bis es passt. Das
-gilt für genau diese Farbe und kommt mit ihr wieder. Andere Farben ebenso.
+"Abstimmen" klicken, Gerät wählen und an den Reglern ziehen, bis es passt.
+"Gilt für" entscheidet, ob das nur bei dieser Farbe gilt oder dauerhaft bei
+allen. Dauerhaft hilft "Absenkung" gegen einen Stich, etwa Grün im Blau.
 
 
 NEUE VERSION ODER ANDERER ORDNER

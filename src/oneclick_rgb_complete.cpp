@@ -2479,15 +2479,17 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
 }
 
 //=============================================================================
-// ABSTIMMEN - was ein Geraet bei der gerade gewaehlten gemeinsamen Farbe bekommt
+// ABSTIMMEN - was ein Geraet aus der gemeinsamen Farbe macht: unter dem jetzigen
+// Thema, bei dieser Farbe, oder dauerhaft bei allen
 //
 // Bleibt neben dem Hauptfenster offen und sperrt es nicht: Farbe waehlen, Geraet
-// abstimmen, naechste Farbe. Gespeichert wird beim Dienst, je Geraet und Farbe
-// (src\abstimmung.h); ohne ihn steht im Fenster, dass nichts gemerkt wurde.
+// abstimmen, naechste Farbe. Gespeichert wird beim Dienst, je Geraet
+// (src\channel_config.h); ohne ihn steht im Fenster, dass nichts gemerkt wurde.
 //=============================================================================
 
 #define ID_ABST_GERAET 6400
-#define ID_ABST_REGLER 6410   // Rot, Gruen, Blau, Farbton, Saettigung, Helligkeit
+#define ID_ABST_GILT   6401
+#define ID_ABST_REGLER 6410   // Rot, Gruen, Blau, Farbton, Saettigung, Helligkeit; dauerhaft in der Folge von namen::kKorrektur
 #define ID_ABST_EINE   6420
 #define ID_ABST_ALLE   6421
 #define ID_ABST_ENDE   6422
@@ -2495,16 +2497,22 @@ INT_PTR CALLBACK AsusTestDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
 #define ID_TIMER_ABST_SCHAU  6431
 
 struct AbstimmGeraet { const char* id; int kanal; ChannelConfig* c; std::wstring name; };
+enum class AbstGilt { Thema, Farbe, Immer };
 struct AbstimmFenster {
-    HWND hWnd = nullptr, hGeraet = nullptr, hRegler[6] = {}, hWert[6] = {}, hText = nullptr, hStand = nullptr;
+    HWND hWnd = nullptr, hGeraet = nullptr, hGilt = nullptr, hName[6] = {}, hRegler[6] = {}, hWert[6] = {},
+         hText = nullptr, hStand = nullptr, hEine = nullptr, hAlle = nullptr;
+    CustomSliderData aussehen[6] = {};
     std::vector<AbstimmGeraet> geraete;
+    AbstGilt  gilt = AbstGilt::Farbe;
+    std::string thema;              // das jetzige, wie es in hGilt steht
+    int       fest[5] = {};         // die Werte zu namen::kKorrektur
     uint8_t   bei[3] = {0, 0, 0}, ist[3] = {0, 0, 0};
     double    hsv[3] = {0, 0, 0};   // eigener Stand: bei Grau ginge der Farbton sonst verloren
     bool      offen = false;        // Regler bewegt, noch nicht geschickt
     ULONGLONG geschickt = 0;
 };
 static AbstimmFenster g_abst;
-static const RECT kAbstFeld[2] = { {16, 74, 230, 118}, {246, 74, 460, 118} };
+static const RECT kAbstFeld[2] = { {16, 106, 230, 150}, {246, 106, 460, 150} };
 
 static AbstimmGeraet* AbstWahl() {
     const LRESULT i = SendMessageW(g_abst.hGeraet, CB_GETCURSEL, 0, 0);
@@ -2530,9 +2538,14 @@ static void AbstAusHsv() {
     }
 }
 
+static int AbstWert(int i) {
+    if (g_abst.gilt == AbstGilt::Immer) return i < 5 ? g_abst.fest[i] : 0;
+    return i < 3 ? g_abst.ist[i] : (int)(g_abst.hsv[i - 3] + 0.5);
+}
+
 static void AbstZeige() {
     for (int i = 0; i < 6; i++) {
-        const int w = i < 3 ? g_abst.ist[i] : (int)(g_abst.hsv[i - 3] + 0.5);
+        const int w = AbstWert(i);
         SendMessageW(g_abst.hRegler[i], TBM_SETPOS, TRUE, w);
         SetWindowTextW(g_abst.hWert[i], std::to_wstring(w).c_str());
     }
@@ -2540,40 +2553,87 @@ static void AbstZeige() {
     InvalidateRect(g_abst.hWnd, &kAbstFeld[1], FALSE);
 }
 
-// Was das gewaehlte Geraet bei der gemeinsamen Farbe jetzt bekommt.
+// Was das gewaehlte Geraet bei der gemeinsamen Farbe bekommt, so gerechnet wie beim Schreiben.
 static void AbstLies(uint8_t bei[3], uint8_t ist[3]) {
     bei[0] = g_state.red; bei[1] = g_state.green; bei[2] = g_state.blue;
     const AbstimmGeraet* w = AbstWahl();
     std::copy(bei, bei + 3, ist);
     if (!w) return;
-    if (w->c->override_active) { ist[0] = w->c->override_r; ist[1] = w->c->override_g; ist[2] = w->c->override_b; }
-    else w->c->abstimmung.Wende(ist[0], ist[1], ist[2]);
+    ChannelConfig c = *w->c;
+    c.enabled = true;
+    if (g_abst.gilt == AbstGilt::Farbe) c.abstimmung.thema.clear();   // seine Einstellung zeigen, nicht die des Themas
+    ResolveChannelColor(c, bei[0], bei[1], bei[2], ist[0], ist[1], ist[2]);
+}
+
+// Die Auswahl "Gilt fuer": das Thema steht nur da, wenn gerade eines gilt.
+static void AbstGiltListe() {
+    g_abst.thema = g_config.thema;
+    if (g_abst.thema.empty() && g_abst.gilt == AbstGilt::Thema) g_abst.gilt = AbstGilt::Farbe;
+    SendMessageW(g_abst.hGilt, CB_RESETCONTENT, 0, 0);
+    auto neu = [](const std::wstring& t, AbstGilt g) {
+        const LRESULT i = SendMessageW(g_abst.hGilt, CB_ADDSTRING, 0, (LPARAM)t.c_str());
+        SendMessageW(g_abst.hGilt, CB_SETITEMDATA, i, (LPARAM)g);
+        if (g == g_abst.gilt) SendMessageW(g_abst.hGilt, CB_SETCURSEL, i, 0);
+    };
+    if (!g_abst.thema.empty()) neu(L"Nur das Thema \u201E" + Weit(g_abst.thema) + L"\u201C", AbstGilt::Thema);
+    neu(L"Nur diese Farbe", AbstGilt::Farbe);
+    neu(L"Alle Farben, dauerhaft", AbstGilt::Immer);
+}
+
+// Dieselben Regler, je nach Auswahl fuer eine Farbe oder fuer Anteile.
+static void AbstRegler() {
+    const bool immer = g_abst.gilt == AbstGilt::Immer;
+    const wchar_t* namen6[6] = { L"Rot", L"Gr\u00FCn", L"Blau", immer ? L"Absenkung" : L"Farbton",
+                                 immer ? L"Helligkeit" : L"S\u00E4ttigung", L"Helligkeit" };
+    const int hoechst[6] = { 255, 255, 255, 359, 100, 100 };
+    for (int i = 0; i < 6; i++) {
+        const int m = immer && i < 5 ? namen::kKorrektur[i].hoechstens : hoechst[i];
+        g_abst.aussehen[i].slider.maxValue = m;
+        SetWindowTextW(g_abst.hName[i], namen6[i]);
+        SetWindowTextW(g_abst.hRegler[i], namen6[i]);
+        SendMessageW(g_abst.hRegler[i], TBM_SETRANGE, FALSE, MAKELPARAM(0, m));
+    }
+    const int sicht = immer ? SW_HIDE : SW_SHOWNA;
+    for (HWND h : { g_abst.hName[5], g_abst.hRegler[5], g_abst.hWert[5], g_abst.hAlle }) ShowWindow(h, sicht);
+    SetWindowTextW(g_abst.hEine, immer ? L"Auf neutral stellen" : L"Diese zur\u00FCcksetzen");
 }
 
 static void AbstText() {
     const AbstimmGeraet* w = AbstWahl();
     const bool schwarz = !(g_abst.bei[0] | g_abst.bei[1] | g_abst.bei[2]);
     std::wstring t;
-    if (schwarz) t = L"Schwarz l\u00E4sst sich nicht abstimmen. W\u00E4hle im Hauptfenster eine Farbe.";
+    const Abstimmung::Punkt *farbe = w ? w->c->abstimmung.Finde(g_abst.bei, "") : nullptr,
+                            *thema = w && !g_abst.thema.empty() ? w->c->abstimmung.Finde(g_abst.bei, g_abst.thema) : nullptr;
+    if (w && g_abst.gilt == AbstGilt::Immer) {
+        t = L"Gilt bei jeder Farbe. Rot, Gr\u00FCn, Blau und Helligkeit in Prozent; Absenkung nimmt Beimischungen zur\u00FCck, volle Anteile bleiben.";
+        if (!w->c->override_active && (farbe || thema)) t = L"Die jetzige Farbe ist eigens abgestimmt und bleibt davon unber\u00FChrt. Zum Einstellen eine andere w\u00E4hlen.";
+    } else if (schwarz) t = L"Schwarz l\u00E4sst sich nicht abstimmen. W\u00E4hle im Hauptfenster eine Farbe.";
     else if (w && w->c->override_active)
         t = L"Dieser Kanal hat eine feste Farbe. Verstellst du hier etwas, folgt er wieder der gemeinsamen.";
     else if (w) {
-        bool hier = false;
-        for (const auto& p : w->c->abstimmung.punkte) hier = hier || std::equal(g_abst.bei, g_abst.bei + 3, p.von);
         const size_t n = w->c->abstimmung.punkte.size();
-        t = hier ? L"F\u00FCr diese Farbe abgestimmt."
-          : n    ? L"F\u00FCr diese Farbe noch nicht abgestimmt."
-                 : L"Noch nichts abgestimmt: Das Ger\u00E4t bekommt die gemeinsame Farbe.";
-        if (n) t += L" Abgestimmte Farben: " + std::to_wstring(n) + L".";
+        if (g_abst.gilt == AbstGilt::Thema)
+            t = thema ? L"F\u00FCr dieses Thema abgestimmt. Andere Themen bleiben, wie sie sind."
+              : farbe ? L"F\u00FCr dieses Thema noch nicht abgestimmt: Es gilt die Einstellung dieser Farbe."
+                      : L"F\u00FCr dieses Thema noch nicht abgestimmt.";
+        else
+            t = thema ? L"Unter dem jetzigen Thema gilt dessen eigene Einstellung und geht dieser vor."
+              : farbe ? L"F\u00FCr diese Farbe abgestimmt. Andere Farben bleiben, wie sie sind."
+                      : L"F\u00FCr diese Farbe noch nicht abgestimmt.";
+        if (n) t += L" Gemerkte Einstellungen: " + std::to_wstring(n) + L".";
     }
     SetWindowTextW(g_abst.hText, t.c_str());
 }
 
 static void AbstNeu() {
+    if (g_abst.thema != g_config.thema) { AbstGiltListe(); AbstRegler(); }
     AbstLies(g_abst.bei, g_abst.ist);
     AbstNachHsv();
+    const AbstimmGeraet* w = AbstWahl();
+    for (int i = 0; w && i < 5; i++) g_abst.fest[i] = w->c->*namen::kKorrektur[i].wert;
     AbstZeige();
-    for (HWND h : g_abst.hRegler) EnableWindow(h, AbstWahl() && (g_abst.bei[0] | g_abst.bei[1] | g_abst.bei[2]));
+    for (HWND h : g_abst.hRegler)
+        EnableWindow(h, w && (g_abst.gilt == AbstGilt::Immer || (g_abst.bei[0] | g_abst.bei[1] | g_abst.bei[2])));
     AbstText();
 }
 
@@ -2581,12 +2641,14 @@ static void AbstAntwort(const json& r, bool eingestellt) {
     AbstimmGeraet* w = AbstWahl();
     const wchar_t* t = L"Nicht gemerkt: Der Dienst antwortet nicht.";
     if (r["ok"] == true && w) {
-        Abstimmung neu;
-        try { namen::LiesPunkte(r.at("abstimmung"), neu); } catch (const std::exception&) {}
+        ChannelConfig neu;
+        neu.abstimmung.thema = g_config.thema;
+        try { namen::LiesPunkte(r.at("abstimmung"), neu.abstimmung); namen::LiesKorrektur(r.at("korrektur"), neu); } catch (const std::exception&) {}
         for (auto& g : g_abst.geraete) {
             const bool gemeint = !strcmp(g.id, w->id) && (w->kanal < 0 || g.kanal == w->kanal);
             if (!gemeint) continue;
-            g.c->abstimmung = neu;
+            g.c->abstimmung = neu.abstimmung;
+            for (const auto& f : namen::kKorrektur) g.c->*f.wert = neu.*f.wert;
             if (eingestellt) g.c->override_active = false;   // wie beim Dienst
         }
         const std::string e = r.value("ergebnis", "");
@@ -2606,8 +2668,13 @@ static void AbstSende() {
     const AbstimmGeraet* w = AbstWahl();
     if (!g_abst.offen || !w) return;
     g_abst.offen = false;
-    const json r = g_dienstDialog.Frage(spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, g_abst.ist), 10000);
-    AbstAntwort(r, true);
+    const bool immer = g_abst.gilt == AbstGilt::Immer;
+    json a = spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, g_abst.ist, g_abst.gilt == AbstGilt::Thema ? g_abst.thema : "");
+    if (immer) {
+        a = spiegel::Abstimmen(w->id, w->kanal);
+        for (int i = 0; i < 5; i++) a["korrektur"][namen::kKorrektur[i].id] = g_abst.fest[i];
+    }
+    AbstAntwort(g_dienstDialog.Frage(a, 10000), !immer);
     AbstText();
 }
 
@@ -2639,34 +2706,34 @@ static void AbstFenster(HWND hWnd) {
         80, 15, 380, 320, hWnd, (HMENU)ID_ABST_GERAET, NULL, NULL);
     for (const auto& g : l) SendMessageW(g_abst.hGeraet, CB_ADDSTRING, 0, (LPARAM)g.name.c_str());
     SendMessageW(g_abst.hGeraet, CB_SETCURSEL, 0, 0);
-    text(L"Gemeinsame Farbe", 16, 53, 214, 18);
-    text(L"Bekommt dieses Ger\u00E4t", 246, 53, 214, 18);
+    text(L"Gilt f\u00FCr", 16, 51, 60, 18);
+    g_abst.hGilt = CreateWindowW(L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+        80, 47, 380, 200, hWnd, (HMENU)ID_ABST_GILT, NULL, NULL);
+    text(L"Gemeinsame Farbe", 16, 85, 214, 18);
+    text(L"Bekommt dieses Ger\u00E4t", 246, 85, 214, 18);
 
-    const wchar_t* namen6[6] = { L"Rot", L"Gr\u00FCn", L"Blau", L"Farbton", L"S\u00E4ttigung", L"Helligkeit" };
-    const int      hoechst[6] = { 255, 255, 255, 359, 100, 100 };
     for (int i = 0; i < 6; i++) {
-        const int y = 134 + i * 30 + (i > 2 ? 12 : 0);
-        text(namen6[i], 16, y + 4, 74, 18);
-        g_abst.hRegler[i] = CreateWindowW(TRACKBAR_CLASSW, namen6[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
+        const int y = 166 + i * 30 + (i > 2 ? 12 : 0);
+        g_abst.hName[i] = text(L"", 16, y + 4, 74, 18);
+        g_abst.hRegler[i] = CreateWindowW(TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
             88, y - 3, 334, 32, hWnd, (HMENU)(INT_PTR)(ID_ABST_REGLER + i), NULL, NULL);
-        static CustomSliderData aussehen[6];
-        aussehen[i] = CustomSliderData();
-        aussehen[i].slider.hWnd = g_abst.hRegler[i];
-        aussehen[i].slider.channel = "RGBXXX"[i];
-        aussehen[i].slider.maxValue = hoechst[i];
-        SetWindowSubclass(g_abst.hRegler[i], SliderSubclassProc, 1, (DWORD_PTR)&aussehen[i]);
-        SendMessageW(g_abst.hRegler[i], TBM_SETRANGE, FALSE, MAKELPARAM(0, hoechst[i]));
+        g_abst.aussehen[i].slider.hWnd = g_abst.hRegler[i];
+        g_abst.aussehen[i].slider.channel = "RGBXXX"[i];
+        SetWindowSubclass(g_abst.hRegler[i], SliderSubclassProc, 1, (DWORD_PTR)&g_abst.aussehen[i]);
         SendMessageW(g_abst.hRegler[i], TBM_SETPAGESIZE, 0, 5);
         g_abst.hWert[i] = text(L"", 422, y + 4, 38, 18, SS_RIGHT);
     }
-    g_abst.hText  = text(L"", 16, 334, 444, 38);
-    g_abst.hStand = text(L"", 16, 376, 444, 18);
+    g_abst.hText  = text(L"", 16, 366, 444, 38);
+    g_abst.hStand = text(L"", 16, 408, 444, 18);
     auto knopf = [&](const wchar_t* t, int x, int b, int id) {
-        CreateWindowW(L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x, 404, b, BTN_H, hWnd, (HMENU)(INT_PTR)id, NULL, NULL);
+        return CreateWindowW(L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x, 436, b, BTN_H, hWnd, (HMENU)(INT_PTR)id, NULL, NULL);
     };
-    knopf(L"Diese Farbe zur\u00FCcksetzen", 16, 180, ID_ABST_EINE);
-    knopf(L"Alle Farben zur\u00FCcksetzen", 202, 176, ID_ABST_ALLE);
+    g_abst.hEine = knopf(L"", 16, 156, ID_ABST_EINE);
+    g_abst.hAlle = knopf(L"Alle Farben zur\u00FCcksetzen", 178, 200, ID_ABST_ALLE);
     knopf(L"Fertig", 384, 76, ID_ABST_ENDE);
+    if (!g_config.thema.empty()) g_abst.gilt = AbstGilt::Thema;
+    AbstGiltListe();
+    AbstRegler();
 
     static HFONT schrift = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
@@ -2680,7 +2747,7 @@ static void AbstFenster(HWND hWnd) {
         return TRUE;
     }, (LPARAM)schrift);
 
-    RECT rc = {0, 0, 476, 446}, p;
+    RECT rc = {0, 0, 476, 478}, p;
     AdjustWindowRectEx(&rc, (DWORD)GetWindowLongW(hWnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hWnd, GWL_EXSTYLE));
     GetWindowRect(g_state.hWnd, &p);
     const int b = rc.right - rc.left, h = rc.bottom - rc.top;
@@ -2727,9 +2794,18 @@ static INT_PTR CALLBACK AbstimmDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARA
         while (i < 6 && g_abst.hRegler[i] != (HWND)lParam) i++;
         if (i == 6) return TRUE;
         const int w = (int)SendMessageW((HWND)lParam, TBM_GETPOS, 0, 0);
-        const int bisher = i < 3 ? g_abst.ist[i] : (int)(g_abst.hsv[i - 3] + 0.5);
-        if (w != bisher) {
-            if (i < 3) { g_abst.ist[i] = (uint8_t)w; AbstNachHsv(); }
+        if (w != AbstWert(i)) {
+            const AbstimmGeraet* g = AbstWahl();
+            if (g_abst.gilt == AbstGilt::Immer) {
+                if (i < 5) g_abst.fest[i] = w;
+                if (g) {   // zeigen, was daraus wird, noch bevor es beim Dienst ist
+                    ChannelConfig c = *g->c;
+                    c.enabled = true;
+                    for (int k = 0; k < 5; k++) c.*namen::kKorrektur[k].wert = g_abst.fest[k];
+                    ResolveChannelColor(c, g_abst.bei[0], g_abst.bei[1], g_abst.bei[2], g_abst.ist[0], g_abst.ist[1], g_abst.ist[2]);
+                }
+            }
+            else if (i < 3) { g_abst.ist[i] = (uint8_t)w; AbstNachHsv(); }
             else       { g_abst.hsv[i - 3] = w; AbstAusHsv(); }
             AbstZeige();
             g_abst.offen = true;
@@ -2751,7 +2827,10 @@ static INT_PTR CALLBACK AbstimmDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARA
             uint8_t bei[3], ist[3];
             AbstLies(bei, ist);
             if (!std::equal(bei, bei + 3, g_abst.bei)) SetWindowTextW(g_abst.hStand, L"");
-            if (!std::equal(bei, bei + 3, g_abst.bei) || !std::equal(ist, ist + 3, g_abst.ist)) AbstNeu();
+            const AbstimmGeraet* w = AbstWahl();
+            bool anders = !std::equal(bei, bei + 3, g_abst.bei) || !std::equal(ist, ist + 3, g_abst.ist) || g_abst.thema != g_config.thema;
+            for (int i = 0; w && i < 5; i++) anders = anders || g_abst.fest[i] != w->c->*namen::kKorrektur[i].wert;
+            if (anders) AbstNeu();
         }
         return TRUE;
 
@@ -2760,14 +2839,22 @@ static INT_PTR CALLBACK AbstimmDlgProc(HWND hWnd, UINT msg, WPARAM wParam, LPARA
         if (id == ID_ABST_GERAET && HIWORD(wParam) == CBN_SELCHANGE) {
             SetWindowTextW(g_abst.hStand, L"");
             AbstNeu();
-        } else if (id == ID_ABST_GERAET && HIWORD(wParam) == CBN_DROPDOWN) AbstSende();   // noch fuer das bisherige Geraet
+        } else if (id == ID_ABST_GILT && HIWORD(wParam) == CBN_SELCHANGE) {
+            const LRESULT i = SendMessageW(g_abst.hGilt, CB_GETCURSEL, 0, 0);
+            if (i >= 0) g_abst.gilt = (AbstGilt)SendMessageW(g_abst.hGilt, CB_GETITEMDATA, i, 0);
+            SetWindowTextW(g_abst.hStand, L"");
+            AbstRegler();
+            AbstNeu();
+        } else if ((id == ID_ABST_GERAET || id == ID_ABST_GILT) && HIWORD(wParam) == CBN_DROPDOWN) AbstSende();   // noch fuer die bisherige Wahl
         else if (id == ID_ABST_EINE || id == ID_ABST_ALLE) {
             const AbstimmGeraet* w = AbstWahl();
             if (!w) return TRUE;
             g_abst.offen = false;
             KillTimer(hWnd, ID_TIMER_ABST_SENDEN);
-            json a = spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, nullptr);
-            if (id == ID_ABST_ALLE) { a.erase("bei"); a.erase("farbe"); a["alle"] = true; }
+            json a = spiegel::Abstimmen(w->id, w->kanal);
+            if (id == ID_ABST_ALLE) a["alle"] = true;
+            else if (g_abst.gilt == AbstGilt::Immer) a["korrektur"] = nullptr;
+            else a = spiegel::Abstimmen(w->id, w->kanal, g_abst.bei, nullptr, g_abst.gilt == AbstGilt::Thema ? g_abst.thema : "");
             AbstAntwort(g_dienstDialog.Frage(a, 10000), false);
             AbstNeu();
         } else if (id == ID_ABST_ENDE || id == IDCANCEL) SendMessageW(hWnd, WM_CLOSE, 0, 0);

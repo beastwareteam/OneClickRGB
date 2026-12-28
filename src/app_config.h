@@ -97,6 +97,15 @@ public:
     int  langId         = 1;   // 0=EN, 1=DE
     std::string lastProfile;
 
+    // Fuer welches Thema eines anderen Programms die gemeinsame Farbe gerade gilt, sonst leer.
+    std::string thema;
+    // Erst damit gelten die Punkte des Themas. Nur rufen, wenn niemand die Kanaele liest.
+    void VerteileThema() {
+        for (auto& c : aura) c.abstimmung.thema = thema;
+        for (auto& c : ram)  c.abstimmung.thema = thema;
+        for (ChannelConfig* c : { &steelseries, &keyboard, &edge }) c->abstimmung.thema = thema;
+    }
+
     //--- Channel correction (per device zone) ---
     ChannelConfig aura[8];
     ChannelConfig ram[4];
@@ -185,6 +194,7 @@ public:
         j["themeId"]        = themeId;
         j["langId"]         = langId;
         j["lastProfile"]    = lastProfile;
+        if (!thema.empty()) j["thema"] = thema;
 
         auto chOut = [](const ChannelConfig& c) -> json {
             json o = {{"name", c.name}, {"enabled", c.enabled},
@@ -192,8 +202,12 @@ public:
                     {"b", c.blue_adjust}, {"br", c.brightness},
                     {"ovr", c.override_active},
                     {"or", c.override_r}, {"og", c.override_g}, {"ob", c.override_b}};
-            for (const auto& p : c.abstimmung.punkte)
-                o["abstimmung"].push_back({p.von[0], p.von[1], p.von[2], p.nach[0], p.nach[1], p.nach[2]});
+            if (c.absenkung) o["absenkung"] = c.absenkung;
+            for (const auto& p : c.abstimmung.punkte) {
+                json e = {p.von[0], p.von[1], p.von[2], p.nach[0], p.nach[1], p.nach[2]};
+                if (!p.thema.empty()) e.push_back(p.thema);
+                o["abstimmung"].push_back(e);
+            }
             return o;
         };
         for (int i = 0; i < 8; i++) j["aura"][i] = chOut(aura[i]);
@@ -276,6 +290,7 @@ public:
             themeId        = j.value("themeId", themeId);
             langId         = j.value("langId",  langId);
             lastProfile    = j.value("lastProfile", lastProfile);
+            thema          = j.contains("thema") && j["thema"].is_string() ? j["thema"].get<std::string>() : "";
 
             auto loadCh = [](const json& src, ChannelConfig& dst) {
                 if (src.contains("name"))    dst.name         = src["name"].get<std::string>();
@@ -284,6 +299,7 @@ public:
                 dst.green_adjust= src.value("g",  dst.green_adjust);
                 dst.blue_adjust = src.value("b",  dst.blue_adjust);
                 dst.brightness  = src.value("br", dst.brightness);
+                dst.absenkung   = (std::max)(0, (std::min)(200, src.value("absenkung", 0)));
                 // Absent in configs written by older builds -> override_active
                 // stays false and the channel keeps following the global colour.
                 dst.override_active = src.value("ovr", dst.override_active);
@@ -294,14 +310,14 @@ public:
                 dst.abstimmung.punkte.clear();
                 if (src.contains("abstimmung") && src["abstimmung"].is_array())
                     for (const auto& p : src["abstimmung"]) {
-                        if (!p.is_array() || p.size() != 6) continue;
+                        if (!p.is_array() || p.size() < 6 || p.size() > 7 || (p.size() == 7 && !p[6].is_string())) continue;
                         uint8_t w[6] = {0};
                         bool gut = true;
                         for (int i = 0; i < 6; i++) {
                             gut = gut && p[i].is_number_unsigned() && p[i].get<unsigned>() <= 255;
                             if (gut) w[i] = (uint8_t)p[i].get<unsigned>();
                         }
-                        if (gut) dst.abstimmung.Merke(w, w + 3);
+                        if (gut) dst.abstimmung.Merke(w, w + 3, p.size() == 7 ? p[6].get<std::string>() : "");
                     }
             };
             if (j.contains("aura") && j["aura"].is_array())
@@ -313,6 +329,7 @@ public:
             if (j.contains("steelseries")) loadCh(j["steelseries"], steelseries);
             if (j.contains("keyboard"))    loadCh(j["keyboard"],    keyboard);
             if (j.contains("edge"))        loadCh(j["edge"],        edge);
+            VerteileThema();
 
             // Generic zone model. If absent (older config) -> migration: keep the
             // baked defaults but seed their base colour from the loaded global

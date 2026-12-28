@@ -98,6 +98,21 @@ try {
     Zug 6413 60; Pruefe 'der Farbton laesst sich schieben' (Bis { @((Abst).maus).Count -eq 2 -and (Abst).maus[1].farbe -eq '#FFFF10' }) ((Abst) | ConvertTo-Json -Compress -Depth 4)
     $null = [F]::PostMessageW($a, 0x111, [IntPtr]6420, [IntPtr]::Zero); Pruefe 'diese Farbe zuruecksetzen' (Bis { @((Abst).maus).Count -eq 1 })
     $null = [F]::PostMessageW($a, 0x111, [IntPtr]6421, [IntPtr]::Zero); Pruefe 'alle zuruecksetzen' (Bis { @((Abst).maus).Count -eq 0 })
+    # Gilt fuer: ohne Thema zwei Eintraege, der letzte ist dauerhaft; mit Thema steht es obenan.
+    function Gilt($i) { $s = [F]::GetDlgItem($a, 6401); $null = [F]::SendMessageW($s, 0x14E, [IntPtr]$i, [IntPtr]::Zero); $null = [F]::PostMessageW($a, 0x111, [IntPtr](6401 + 65536), $s) }
+    function Eintraege { [int][F]::SendMessageW([F]::GetDlgItem($a, 6401), 0x146, [IntPtr]::Zero, [IntPtr]::Zero) }
+    function Korr { (Dienst '"befehl":"einstellungen"').korrektur.maus }
+    Pruefe 'ohne Thema zwei Geltungen' ((Eintraege) -eq 2)
+    Gilt 1; Start-Sleep -Milliseconds 300; Zug 6413 120
+    Pruefe 'dauerhaft absenken' (Bis { (Korr).absenkung -eq 120 }) ((Korr) | ConvertTo-Json -Compress)
+    Pruefe 'das ist kein Farbpunkt' (@((Abst).maus).Count -eq 0)
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6420, [IntPtr]::Zero); Pruefe 'und wieder neutral' (Bis { (Korr).absenkung -eq 0 })
+    Start-Sleep -Milliseconds 1600
+    $null = Dienst '"befehl":"setzen","farbe":"#0022FF","thema":"ozean"'
+    Pruefe 'ein Thema erscheint in der Auswahl' (Bis { (Eintraege) -eq 3 })
+    Gilt 0; Start-Sleep -Milliseconds 300; Zug 6411 9
+    Pruefe 'nur fuer das Thema abgestimmt' (Bis { $m = (Abst).maus; $m -and $m[0].thema -eq 'ozean' -and $m[0].farbe -eq '#0009FF' }) ((Abst) | ConvertTo-Json -Compress -Depth 4)
+    $null = [F]::PostMessageW($a, 0x111, [IntPtr]6421, [IntPtr]::Zero); $null = Bis { @((Abst).maus).Count -eq 0 }
     $null = [F]::PostMessageW($a, 0x111, [IntPtr]6422, [IntPtr]::Zero); Pruefe 'und wieder zu' (Bis { -not [F]::IsWindow($a) })
 
     $z = Start-Process $fenster '--dry-run --minimized' -WorkingDirectory $ort -PassThru

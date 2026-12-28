@@ -24,9 +24,9 @@ Windows hier ab. Danach auf Nachrichten-Lesemodus stellen. Ein Beispiel ist `too
 | `aus` | merkt sich den Stand und schaltet dunkel |
 | `zurueck` | stellt den Stand vor `aus` wieder her |
 | `anwenden` | setzt die Geräte zurück und schreibt den Stand neu |
-| `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, Korrektur, eigener Farbe und Abstimmung, dazu das Board und die Abstimmung der übrigen Geräte |
+| `einstellungen` | die acht Aura-Kanäle mit Name, LED-Zahl, `korrektur`, eigener Farbe, `abstimmung` und der Farbe, die sie jetzt bekommen (`bekommt`); dasselbe für die übrigen Geräte, dazu das Board und das `thema` |
 | `kanal` | ändert einen Aura-Kanal, siehe unten |
-| `abstimmen` | legt fest, was ein Gerät bei einer bestimmten gemeinsamen Farbe bekommt, siehe unten |
+| `abstimmen` | legt fest, was ein Gerät aus der gemeinsamen Farbe macht: bei einer Farbe, unter einem Thema oder dauerhaft, siehe unten |
 | `tasten_lesen` | die Tasten, die die Tastatur meldet, mit Farbe, dazu das aktive Profil |
 | `tasten_setzen` | schreibt Farben einzelner Tasten in die Tabelle der Tastatur und liest sie zurück |
 | `meldungen` | die letzten höchstens 100 Zeilen des Dienstes; `seit` gibt nur neuere als diese Nummer |
@@ -37,6 +37,7 @@ Felder von `setzen`, alle freiwillig:
 | Feld | Wert |
 |---|---|
 | `farbe` | `"#RRGGBB"` |
+| `thema` | für welches Thema eines anderen Programms die Farbe gilt, 1 bis 80 Byte, oder `null`. Es gilt, bis jemand eine andere Farbe ohne `thema` setzt |
 | `helligkeit` | 0 bis 4 |
 | `tempo` | 0 bis 5 |
 | `tastatur`, `kante` | ein Name aus `geraete` |
@@ -44,18 +45,27 @@ Felder von `setzen`, alle freiwillig:
 | `einschalten` | `true` schaltet nach `aus` wieder ein. Ohne dieses Feld bleibt es dunkel, und die Werte werden nur gemerkt |
 | `warten` | `false` antwortet sofort, ohne das Ergebnis abzuwarten; gilt auch für `aus`, `zurueck`, `anwenden` |
 
-Felder von `kanal`: `nummer` (0 bis 7, Pflicht), `an`, `korrektur` (z. B. `{"r": 100, "g": 80}`, je 0 bis 200, 100 ist
-neutral), `farbe` (`"#RRGGBB"` oder `null`: folgt wieder der gemeinsamen Farbe), `zeigen` (`false` merkt nur). Bei
+Felder von `kanal`: `nummer` (0 bis 7, Pflicht), `an`, `korrektur` (wie bei `abstimmen`), `farbe` (`"#RRGGBB"` oder `null`: folgt wieder der gemeinsamen Farbe), `zeigen` (`false` merkt nur). Bei
 ausgeschalteter Beleuchtung bleibt der Kanal dunkel. `gesendet` sagt, ob etwas abgeschickt wurde.
 
-Felder von `abstimmen`: `geraet` (Pflicht, wie bei `an`), `kanal` (nur bei `aura`; ohne ihn alle Kanäle), `bei` (die
-gemeinsame Farbe, für die es gilt; ohne sie die jetzige, Schwarz geht nicht) und `farbe` (was das Gerät dann bekommt;
-`null` vergisst die Einstellung). `"alle": true` statt `farbe` vergisst alle Farben des Geräts. `zeigen: false` merkt nur.
-Gemerkt werden bis zu 24 Farben je Gerät, danach fällt die älteste weg. Die eingestellte Farbe kommt genau so an; ähnliche
-Farbtöne ziehen abgeschwächt mit, fremde bleiben. `helligkeit` und `korrektur` gelten zusätzlich. Ein Kanal mit fester
-`farbe` folgt danach wieder der gemeinsamen. Die Antwort nennt unter `abstimmung` alle Farben des Geräts.
+Felder von `abstimmen`: `geraet` (Pflicht, wie bei `an`), `kanal` (nur bei `aura`; ohne ihn alle Kanäle), `zeigen` (`false`
+merkt nur) und genau eines von dreien:
+
+| Feld | Wirkung |
+|---|---|
+| `farbe` | was das Gerät bei der gemeinsamen Farbe `bei` bekommt (ohne `bei` die jetzige, Schwarz geht nicht). Mit `thema` gilt es nur, solange dieses Thema gilt. `null` vergisst die Einstellung |
+| `korrektur` | gilt dauerhaft für alle Farben: `r`, `g`, `b` in Prozent (0 bis 200, neutral 100), `absenkung` (0 bis 200, neutral 0), `helligkeit` in Prozent (0 bis 100). Nicht genannte Werte bleiben, `null` stellt alle auf neutral |
+| `alle` | `true` vergisst alle Farben des Geräts, auch die mit Thema. Die Korrektur bleibt |
+
+Es gilt immer nur eines: die Einstellung des Themas, sonst die der Farbe, sonst die Korrektur. Eine eingestellte Farbe kommt
+genau so an, andere Farben berührt sie nicht. `absenkung` rechnet jeden Farbanteil x (0 bis 1) zu x hoch (1 + absenkung/100):
+Volle Anteile bleiben, Beimischungen gehen zurück; bei 120 wird aus `#0022FF` `#0003FF`. Gemerkt werden bis zu 100 Farben je
+Gerät, danach fällt die älteste weg. Ein Kanal mit fester `farbe` folgt nach dem Einstellen einer Farbe wieder der
+gemeinsamen. Die Antwort nennt `abstimmung`, `korrektur` und `bekommt` des Geräts.
 
     {"v":1,"befehl":"abstimmen","geraet":"maus","bei":"#86FF10","farbe":"#B4DC00"}
+
+    {"v":1,"befehl":"abstimmen","geraet":"aura","kanal":1,"korrektur":{"absenkung":120}}
 
 Felder von `tasten_setzen`: `farben` nennt Tasten als `"Spalte,Reihe"`, z. B. `{"0,1": "#FF0000"}`; nicht genannte Tasten
 behalten ihre Farbe. `modus` ist 0, 4, 9, 19, 20 oder `null`. Allein geschickt wird er nur gemerkt. Welcher dieser Modi die

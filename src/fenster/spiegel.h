@@ -54,9 +54,7 @@ inline bool Uebernimm(const json& e, RGBConfig& cfg, AsusHardwareConfig& board) 
             if (n < 0 || n >= AURA_CONFIG_CHANNELS) continue;
             ChannelConfig c = cfg.aura[n];
             c.enabled = k.at("an").get<bool>();
-            c.red_adjust = k.at("korrektur").at("r").get<int>();
-            c.green_adjust = k.at("korrektur").at("g").get<int>();
-            c.blue_adjust = k.at("korrektur").at("b").get<int>();
+            namen::LiesKorrektur(k.at("korrektur"), c);
             c.override_active = !k.at("farbe").is_null();
             if (c.override_active && !namen::LiesFarbe(k["farbe"].get<std::string>(), c.override_r, c.override_g, c.override_b)) return false;
             if (k.contains("abstimmung") && !namen::LiesPunkte(k["abstimmung"], c.abstimmung)) return false;
@@ -68,16 +66,24 @@ inline bool Uebernimm(const json& e, RGBConfig& cfg, AsusHardwareConfig& board) 
             }
         }
         const uint8_t modus = e.at("tasten_modus").is_null() ? (uint8_t)0xFF : e["tasten_modus"].get<uint8_t>();
-        Abstimmung uebrige[4];
+        const std::string thema = e.contains("thema") && !e["thema"].is_null() ? e["thema"].get<std::string>() : "";
+        ChannelConfig uebrige[4] = { cfg.steelseries, cfg.keyboard, cfg.edge, cfg.ram[0] };
         const char* const namen4[4] = { "maus", "tastatur", "kante", "ram" };
-        if (e.contains("abstimmung"))
-            for (int i = 0; i < 4; i++)
-                if (!namen::LiesPunkte(e["abstimmung"].at(namen4[i]), uebrige[i])) return false;
-        cfg.steelseries.abstimmung = uebrige[0];
-        cfg.keyboard.abstimmung = uebrige[1];
-        cfg.edge.abstimmung = uebrige[2];
-        for (auto& c : cfg.ram) c.abstimmung = uebrige[3];
+        for (int i = 0; i < 4; i++) {
+            uebrige[i].abstimmung.punkte.clear();
+            if (e.contains("abstimmung") && !namen::LiesPunkte(e["abstimmung"].at(namen4[i]), uebrige[i].abstimmung)) return false;
+            if (e.contains("korrektur")) namen::LiesKorrektur(e["korrektur"].at(namen4[i]), uebrige[i]);
+        }
+        cfg.steelseries = uebrige[0];
+        cfg.keyboard = uebrige[1];
+        cfg.edge = uebrige[2];
+        for (auto& c : cfg.ram) {
+            c.abstimmung = uebrige[3].abstimmung;
+            for (const auto& f : namen::kKorrektur) c.*f.wert = uebrige[3].*f.wert;
+        }
         for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) cfg.aura[i] = aura[i];
+        cfg.thema = thema;
+        cfg.VerteileThema();
         cfg.kbCustomMode = modus;
         board = b;
         return true;
@@ -93,11 +99,19 @@ inline json Kanal(int nummer, const ChannelConfig& c, bool zeigen) {
     return a;
 }
 
-// kanal < 0: das Geraet hat keine, oder alle sind gemeint. nach == nullptr: vergessen.
-inline json Abstimmen(const char* geraet, int kanal, const uint8_t bei[3], const uint8_t* nach) {
-    json a = { {"befehl", "abstimmen"}, {"geraet", geraet}, {"bei", namen::Farbe(bei[0], bei[1], bei[2])}, {"farbe", nullptr} };
-    if (nach) a["farbe"] = namen::Farbe(nach[0], nach[1], nach[2]);
+// kanal < 0: das Geraet hat keine, oder alle sind gemeint.
+inline json Abstimmen(const char* geraet, int kanal) {
+    json a = { {"befehl", "abstimmen"}, {"geraet", geraet} };
     if (kanal >= 0) a["kanal"] = kanal;
+    return a;
+}
+// nach == nullptr: vergessen. thema leer: gilt fuer die Farbe, woher sie auch kommt.
+inline json Abstimmen(const char* geraet, int kanal, const uint8_t bei[3], const uint8_t* nach, const std::string& thema = "") {
+    json a = Abstimmen(geraet, kanal);
+    a["bei"] = namen::Farbe(bei[0], bei[1], bei[2]);
+    a["farbe"] = nullptr;
+    if (nach) a["farbe"] = namen::Farbe(nach[0], nach[1], nach[2]);
+    if (!thema.empty()) a["thema"] = thema;
     return a;
 }
 

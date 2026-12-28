@@ -78,18 +78,34 @@ static void KanaeleUndTasten() {
     CHECK(spiegel::Abstimmen("aura", 1, bei, nach) == json({ {"befehl", "abstimmen"}, {"geraet", "aura"}, {"kanal", 1}, {"bei", "#0022FF"}, {"farbe", "#0003FF"} }));
     CHECK(spiegel::Abstimmen("maus", -1, bei, nullptr)["farbe"].is_null()); CHECK(!spiegel::Abstimmen("maus", -1, bei, nach).contains("kanal"));
     CHECK(spiegel::Uebernimm(Kanaele(), c, b)); CHECK(c.steelseries.abstimmung.punkte.empty());
+    CHECK(spiegel::Abstimmen("maus", -1, bei, nach, "ozean")["thema"] == "ozean"); CHECK(!spiegel::Abstimmen("maus", -1, bei, nach).contains("thema"));
+
+    // Thema und dauerhafte Korrektur: ein Dienst, der sie nicht nennt, meint neutral.
+    k = Kanaele(); k["thema"] = "ozean"; k["kanaele"][1]["korrektur"]["absenkung"] = 120; k["kanaele"][1]["korrektur"]["helligkeit"] = 70;
+    k["korrektur"] = json::object();
+    for (const char* n : {"maus", "tastatur", "kante", "ram"}) k["korrektur"][n] = { {"r", 90}, {"g", 80}, {"b", 70}, {"absenkung", 60}, {"helligkeit", 50} };
+    CHECK(spiegel::Uebernimm(k, c, b)); CHECK(c.thema == "ozean" && c.aura[1].abstimmung.thema == "ozean" && c.ram[2].abstimmung.thema == "ozean");
+    CHECK(c.aura[1].absenkung == 120 && c.aura[1].brightness == 70); CHECK(c.aura[0].absenkung == 0 && c.aura[0].brightness == 100);
+    CHECK(c.keyboard.green_adjust == 80 && c.keyboard.absenkung == 60); CHECK(c.ram[3].brightness == 50);
+    k["korrektur"]["ram"].erase("g"); k["thema"] = nullptr; CHECK(!spiegel::Uebernimm(k, c, b)); CHECK(c.thema == "ozean");
+    c = RGBConfig(); CHECK(spiegel::Uebernimm(Kanaele(), c, b)); CHECK(c.thema.empty());
 
     // Und in der Datei: hin und zurueck, ein kaputter Punkt faellt allein weg.
     {
         const std::wstring p = L"abstimmung.test.json";
         RGBConfig x, y;
-        x.edge.abstimmung.Merke(bei, nach); x.Save(p); y.Load(p);
+        x.edge.abstimmung.Merke(bei, nach); x.Save(p);
+        { json d; { std::ifstream f(p); d = json::parse(f); } CHECK(!d.contains("thema")); CHECK(!d["edge"].contains("absenkung")); }
+        x.edge.abstimmung.Merke(bei, bei, "ozean"); x.edge.absenkung = 120; x.thema = "ozean"; x.Save(p); y.Load(p);
+        CHECK(y.thema == "ozean" && y.edge.abstimmung.thema == "ozean" && y.edge.absenkung == 120);
+        CHECK(y.edge.abstimmung.punkte.size() == 2 && y.edge.abstimmung.punkte[1].thema == "ozean" && y.edge.abstimmung.punkte[1].nach[1] == 34);
+        y.edge.abstimmung.Vergiss(bei, "ozean");
         CHECK(y.edge.abstimmung.punkte.size() == 1 && y.edge.abstimmung.punkte[0].nach[1] == 3); CHECK(y.keyboard.abstimmung.punkte.empty());
         json d; { std::ifstream f(p); d = json::parse(f); }
         CHECK(!d["keyboard"].contains("abstimmung"));
         d["edge"]["abstimmung"].push_back({1, 2, 3, 4, 5, 256}); d["edge"]["abstimmung"].push_back("x"); d["red"] = 77;
         { std::ofstream f(p); f << d; }
-        RGBConfig z; z.Load(p); CHECK(z.edge.abstimmung.punkte.size() == 1); CHECK(z.red == 77);
+        RGBConfig z; z.Load(p); CHECK(z.edge.abstimmung.punkte.size() == 2); CHECK(z.red == 77);
         DeleteFileW(p.c_str());
     }
 

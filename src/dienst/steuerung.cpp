@@ -70,6 +70,24 @@ std::string Text(const json& a, const char* feld) {
 void Farbe(const json& a, const char* feld, uint8_t& r, uint8_t& g, uint8_t& b) {
     if (!LiesFarbe(Text(a, feld), r, g, b)) Weise("ungueltig", std::string(feld) + " muss #RRGGBB sein");
 }
+std::string ThemaAus(const json& a) {
+    const std::string s = Text(a, "thema");
+    if (!ThemaGut(s)) Weise("ungueltig", "thema muss 1 bis 80 Byte lang sein, ohne Steuerzeichen");
+    return s;
+}
+// Prueft alles, bevor etwas gilt. null: zurueck auf neutral.
+void LiesTeilkorrektur(const json& k, ChannelConfig& c) {
+    if (k.is_null()) { for (const auto& f : kKorrektur) c.*f.wert = f.neutral; return; }
+    if (!k.is_object() || k.empty()) Weise("ungueltig", "korrektur muss ein Objekt mit Werten sein");
+    ChannelConfig neu = c;
+    for (auto it = k.begin(); it != k.end(); ++it) {
+        const Korrekturfeld* f = nullptr;
+        for (const auto& m : kKorrektur) if (it.key() == m.id) f = &m;
+        if (!f) Weise("ungueltig", "korrektur: " + it.key().substr(0, 40));
+        neu.*f->wert = Zahl(k, f->id, f->hoechstens);
+    }
+    c = neu;
+}
 bool Gleich(const Lichtstand& a, const Lichtstand& b) {
     if (a.red != b.red || a.green != b.green || a.blue != b.blue || a.brightness != b.brightness ||
         a.speed != b.speed || a.kbMode != b.kbMode || a.edgeMode != b.edgeMode) return false;
@@ -154,6 +172,7 @@ void Steuerung::Schleife() {
         const unsigned long long gen = wunsch_;
         const Lichtstand st = stand_;
         const bool aus = cfg_.lightsOff, reset = reset_;
+        cfg_.VerteileThema();   // nur hier und in Abstimmen: waehrend geschrieben wird, liest es der Kern
         reset_ = false;
         anwendet_ = true;
         l.unlock();
@@ -276,7 +295,7 @@ json Steuerung::Stand() {
              {"farbe", namen::Farbe(stand_.red, stand_.green, stand_.blue)}, {"helligkeit", stand_.brightness}, {"tempo", stand_.speed},
              {"tastatur", Wort(kTastatur, stand_.kbMode)}, {"kante", Wort(kKante, stand_.edgeMode)},
              {"an", an}, {"ergebnis", erg}, {"offen", wunsch_ > fertig_},
-             {"nummer", aenderung_} };
+             {"thema", cfg_.thema.empty() ? json() : json(cfg_.thema)}, {"nummer", aenderung_} };
 }
 
 json Steuerung::Liste() {
@@ -297,8 +316,9 @@ json Steuerung::WarteUndAntworte(std::unique_lock<std::mutex>& l, unsigned long 
 }
 
 json Steuerung::Setzen(const json& a) {
-    NurFelder(a, {"farbe", "helligkeit", "tempo", "tastatur", "kante", "an", "einschalten", "warten"});
+    NurFelder(a, {"farbe", "helligkeit", "tempo", "tastatur", "kante", "an", "einschalten", "warten", "thema"});
     const bool warten = Wahr(a, "warten", true), ein = Wahr(a, "einschalten", false);
+    std::string thema = a.contains("thema") && !a["thema"].is_null() ? ThemaAus(a) : "";
 
     std::unique_lock<std::mutex> l(m_);
     Lichtstand neu = stand_;   // erst alles pruefen, dann uebernehmen
@@ -317,8 +337,12 @@ json Steuerung::Setzen(const json& a) {
         }
     }
 
-    const bool warAus = cfg_.lightsOff, anders = !Gleich(neu, stand_);
-    if (anders) { stand_ = neu; InsBuch(cfg_, neu); Geaendert(); }
+    // Das Thema gehoert zur Farbe: wer eine andere waehlt, verlaesst es. Wer nur
+    // dieselbe noch einmal schickt, wie das Fenster mit jedem Regler, nicht.
+    if (!a.contains("thema") && neu.red == stand_.red && neu.green == stand_.green && neu.blue == stand_.blue) thema = cfg_.thema;
+
+    const bool warAus = cfg_.lightsOff, anders = !Gleich(neu, stand_) || thema != cfg_.thema;
+    if (anders) { stand_ = neu; InsBuch(cfg_, neu); cfg_.thema = thema; Geaendert(); }
     if (warAus && anders) Merke(cfg_, neu);
     if (warAus && ein) { cfg_.lightsOff = false; Geaendert(); }
 
@@ -336,21 +360,26 @@ json Steuerung::EinKanal(int n) {
     const ChannelConfig& c = cfg_.aura[n];
     const bool da = board_.valid && n < board_.numChannels;
     json k = { {"nummer", n}, {"vorhanden", da}, {"an", c.enabled},
-               {"korrektur", { {"r", c.red_adjust}, {"g", c.green_adjust}, {"b", c.blue_adjust} }},
-               {"farbe", nullptr}, {"abstimmung", Punkte(c.abstimmung)} };
+               {"korrektur", Korrektur(c)}, {"farbe", nullptr}, {"abstimmung", Punkte(c.abstimmung)},
+               {"bekommt", Bekommt(c, cfg_.thema, stand_.red, stand_.green, stand_.blue)} };
     if (c.override_active) k["farbe"] = namen::Farbe(c.override_r, c.override_g, c.override_b);
     if (da) { k["name"] = board_.channels[n].name; k["leds"] = board_.channels[n].ledCount; }
     return k;
 }
 
 json Steuerung::Einstellungen() {
-    json k = json::array();
+    json k = json::array(), ab, ko, be;
     for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) k.push_back(EinKanal(i));
+    for (const auto& [id, c] : { std::pair<const char*, const ChannelConfig*>{"maus", &cfg_.steelseries}, {"tastatur", &cfg_.keyboard},
+                                 {"kante", &cfg_.edge}, {"ram", &cfg_.ram[0]} }) {
+        ab[id] = Punkte(c->abstimmung);
+        ko[id] = Korrektur(*c);
+        be[id] = Bekommt(*c, cfg_.thema, stand_.red, stand_.green, stand_.blue);
+    }
     json r = { {"board", { {"erkannt", board_.valid}, {"firmware", board_.valid ? board_.firmware : ""},
                            {"kanaele", board_.valid ? board_.numChannels : 0} }},
                {"kanaele", k}, {"tasten_modus", nullptr}, {"nummer", aenderung_},
-               {"abstimmung", { {"maus", Punkte(cfg_.steelseries.abstimmung)}, {"tastatur", Punkte(cfg_.keyboard.abstimmung)},
-                                {"kante", Punkte(cfg_.edge.abstimmung)}, {"ram", Punkte(cfg_.ram[0].abstimmung)} }} };
+               {"thema", cfg_.thema.empty() ? json() : json(cfg_.thema)}, {"abstimmung", ab}, {"korrektur", ko}, {"bekommt", be} };
     if (cfg_.kbCustomMode != 0xFF) r["tasten_modus"] = cfg_.kbCustomMode;
     return r;
 }
@@ -365,15 +394,7 @@ json Steuerung::Kanal(const json& a) {
     Allein allein(*this, l);
     ChannelConfig neu = cfg_.aura[n];
     neu.enabled = Wahr(a, "an", neu.enabled);
-    if (a.contains("korrektur")) {
-        const json& k = a["korrektur"];
-        if (!k.is_object()) Weise("ungueltig", "korrektur muss ein Objekt sein");
-        for (auto it = k.begin(); it != k.end(); ++it) {
-            int* ziel = it.key() == "r" ? &neu.red_adjust : it.key() == "g" ? &neu.green_adjust : it.key() == "b" ? &neu.blue_adjust : nullptr;
-            if (!ziel) Weise("ungueltig", "korrektur: " + it.key().substr(0, 40));
-            *ziel = Zahl(k, it.key().c_str(), 200);
-        }
-    }
+    if (a.contains("korrektur")) LiesTeilkorrektur(a["korrektur"], neu);
     if (a.contains("farbe")) {
         neu.override_active = !a["farbe"].is_null();
         if (neu.override_active) Farbe(a, "farbe", neu.override_r, neu.override_g, neu.override_b);
@@ -397,10 +418,11 @@ json Steuerung::Kanal(const json& a) {
     return { {"kanal", EinKanal(n)}, {"gesendet", gesendet}, {"aus", cfg_.lightsOff}, {"nummer", aenderung_} };
 }
 
-// Was ein Geraet bei der gemeinsamen Farbe "bei" bekommen soll. Geschrieben wird
+// Was ein Geraet bei der gemeinsamen Farbe "bei" bekommen soll, auf Wunsch nur unter
+// einem Thema; oder mit "korrektur", was fuer alle Farben gilt. Geschrieben wird
 // danach nur dieses eine: jede Anwendung kostet die Tastatur einen Schreibvorgang.
 json Steuerung::Abstimmen(const json& a) {
-    NurFelder(a, {"geraet", "kanal", "bei", "farbe", "alle", "zeigen"});
+    NurFelder(a, {"geraet", "kanal", "bei", "farbe", "thema", "alle", "korrektur", "zeigen"});
     if (!a.contains("geraet")) Weise("ungueltig", "geraet fehlt");
     const std::string id = Text(a, "geraet");
     const Teil* t = nullptr;
@@ -409,17 +431,20 @@ json Steuerung::Abstimmen(const json& a) {
     const bool aura = id == "aura", alle = Wahr(a, "alle", false), zeigen = Wahr(a, "zeigen", true);
     if (a.contains("kanal") && !aura) Weise("ungueltig", "kanal gibt es nur bei aura");
     const int kanal = a.contains("kanal") ? Zahl(a, "kanal", AURA_CONFIG_CHANNELS - 1) : -1;
-    if (alle == a.contains("farbe")) Weise("ungueltig", "entweder farbe oder alle");
-    if (alle && a.contains("bei")) Weise("ungueltig", "alle vergisst jede Farbe, bei passt nicht dazu");
+    const bool dauerhaft = a.contains("korrektur"), punkt = a.contains("farbe");
+    if (alle + punkt + dauerhaft != 1) Weise("ungueltig", "genau eines von farbe, alle und korrektur");
+    if (!punkt && (a.contains("bei") || a.contains("thema"))) Weise("ungueltig", "bei und thema gehoeren zu farbe");
+    const std::string thema = a.contains("thema") ? ThemaAus(a) : "";
+    if (dauerhaft) { ChannelConfig probe; LiesTeilkorrektur(a["korrektur"], probe); }
     uint8_t von[3] = {0, 0, 0}, nach[3] = {0, 0, 0};
     if (a.contains("bei")) Farbe(a, "bei", von[0], von[1], von[2]);
-    const bool merken = !alle && !a["farbe"].is_null();
+    const bool merken = punkt && !a["farbe"].is_null();
     if (merken) Farbe(a, "farbe", nach[0], nach[1], nach[2]);
 
     std::unique_lock<std::mutex> l(m_);
     Allein allein(*this, l);
     if (!a.contains("bei")) { von[0] = stand_.red; von[1] = stand_.green; von[2] = stand_.blue; }
-    if (!alle && !(von[0] | von[1] | von[2])) Weise("ungueltig", "Schwarz ist aus und laesst sich nicht abstimmen");
+    if (punkt && !(von[0] | von[1] | von[2])) Weise("ungueltig", "Schwarz ist aus und laesst sich nicht abstimmen");
 
     std::vector<ChannelConfig*> ziele;
     if (id == "maus") ziele = { &cfg_.steelseries };
@@ -428,13 +453,15 @@ json Steuerung::Abstimmen(const json& a) {
     else if (id == "ram") for (auto& c : cfg_.ram) ziele.push_back(&c);
     else for (int i = 0; i < AURA_CONFIG_CHANNELS; i++) if (kanal < 0 || kanal == i) ziele.push_back(&cfg_.aura[i]);
     for (ChannelConfig* c : ziele) {
-        if (alle) c->abstimmung.punkte.clear();
+        if (dauerhaft) LiesTeilkorrektur(a["korrektur"], *c);
+        else if (alle) c->abstimmung.punkte.clear();
         else if (merken) {
-            c->abstimmung.Merke(von, nach);
+            c->abstimmung.Merke(von, nach, thema);
             c->override_active = false;   // eine feste Farbe wuerde die Abstimmung verdecken
         }
-        else c->abstimmung.Vergiss(von);
+        else c->abstimmung.Vergiss(von, thema);
     }
+    cfg_.VerteileThema();
     Geaendert();
 
     bool gesendet = false;
@@ -449,7 +476,8 @@ json Steuerung::Abstimmen(const json& a) {
         gesendet = e == Ergebnis::Gesendet || e == Ergebnis::Bestaetigt || e == Ergebnis::Abweichung;
     } else if (stand_.*(t->an)) befund_.*(t->erg) = Ergebnis::Unbekannt;
     Speichere(l);
-    return { {"geraet", id}, {"abstimmung", Punkte(ziele[0]->abstimmung)}, {"gesendet", gesendet},
+    return { {"geraet", id}, {"abstimmung", Punkte(ziele[0]->abstimmung)}, {"korrektur", Korrektur(*ziele[0])},
+             {"bekommt", Bekommt(*ziele[0], cfg_.thema, stand_.red, stand_.green, stand_.blue)}, {"gesendet", gesendet},
              {"ergebnis", Wort(befund_.*(t->erg))}, {"an", stand_.*(t->an)}, {"aus", cfg_.lightsOff},
              {"farbe", namen::Farbe(stand_.red, stand_.green, stand_.blue)}, {"nummer", aenderung_} };
 }

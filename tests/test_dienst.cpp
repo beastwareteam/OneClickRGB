@@ -273,6 +273,31 @@ static void Abstimmen() {
     CHECK(r["abstimmung"].empty()); CHECK(Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"] == "#0022FF");
     CHECK(Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"alle\":true")["abstimmung"].empty());
 
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // hoechstens 20 Anfragen je Sekunde
+    // Je Thema: nur solange es gilt. Dieselbe Farbe ohne Thema ist eine andere Einstellung.
+    auto profil = [&] { return Tu(s, "\"befehl\":\"tasten_lesen\"")["profil"]["farbe"]; };
+    r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0022FF\",\"thema\":\"ozean\""); CHECK(r["angewendet"] == true); CHECK(r["thema"] == "ozean");
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"thema\":\"ozean\",\"farbe\":\"#0009C8\"");
+    CHECK(r["abstimmung"][0]["thema"] == "ozean"); CHECK(r["bekommt"] == "#0009C8"); CHECK(profil() == "#0009C8");
+    Tu(s, "\"befehl\":\"setzen\",\"tempo\":3"); CHECK(Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0022FF\"")["thema"] == "ozean");
+    r = Tu(s, "\"befehl\":\"setzen\",\"thema\":\"wald\""); CHECK(r["angewendet"] == true); CHECK(profil() == "#0022FF");
+    Tu(s, "\"befehl\":\"setzen\",\"thema\":\"ozean\""); CHECK(profil() == "#0009C8"); CHECK(Tu(s, "\"befehl\":\"einstellungen\"")["thema"] == "ozean");
+    r = Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#00FF00\""); CHECK(r["thema"].is_null());
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#0022FF\""); CHECK(profil() == "#0022FF");
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // hoechstens 20 Anfragen je Sekunde
+    // Dauerhaft: jede Farbe, nur dieses Geraet, ein Teil laesst den Rest stehen, null ist neutral.
+    r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"korrektur\":{\"absenkung\":120}");
+    CHECK(r["gesendet"] == true); CHECK(r["korrektur"]["absenkung"] == 120); CHECK(r["korrektur"]["r"] == 100); CHECK(profil() == "#0003FF");
+    Tu(s, "\"befehl\":\"setzen\",\"farbe\":\"#FF8000\""); CHECK(profil() == "#FF3800");
+    Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"korrektur\":{\"r\":50}"); CHECK(profil() == "#7F3800");
+    r = Tu(s, "\"befehl\":\"einstellungen\""); CHECK(r["korrektur"]["tastatur"]["absenkung"] == 120); CHECK(r["korrektur"]["maus"]["absenkung"] == 0);
+    CHECK(r["bekommt"]["tastatur"] == "#7F3800"); CHECK(r["bekommt"]["kante"] == "#FF8000"); CHECK(r["kanaele"][0]["bekommt"] == "#FF8000");
+    Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"aura\",\"kanal\":1,\"korrektur\":{\"absenkung\":120}");
+    r = Tu(s, "\"befehl\":\"einstellungen\""); CHECK(r["kanaele"][1]["bekommt"] == "#FF3800"); CHECK(r["kanaele"][2]["bekommt"] == "#FF8000");
+    Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"tastatur\",\"korrektur\":null"); CHECK(profil() == "#FF8000");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // hoechstens 20 Anfragen je Sekunde
+
     // Ausgeschaltet: gemerkt, aber dunkel.
     Tu(s, "\"befehl\":\"aus\""); Writes(); NeuZaehlen();
     r = Tu(s, "\"befehl\":\"abstimmen\",\"geraet\":\"maus\",\"farbe\":\"#111111\"");
@@ -280,6 +305,9 @@ static void Abstimmen() {
 
     for (const char* u : {"", ",\"geraet\":\"maus\"", ",\"geraet\":\"lampe\",\"farbe\":null", ",\"geraet\":\"maus\",\"kanal\":1,\"farbe\":null",
                           ",\"geraet\":\"aura\",\"kanal\":8,\"farbe\":null", ",\"geraet\":\"maus\",\"farbe\":\"rot\"",
+                          ",\"geraet\":\"maus\",\"farbe\":null,\"korrektur\":null", ",\"geraet\":\"maus\",\"korrektur\":{\"absenkung\":201}",
+                          ",\"geraet\":\"maus\",\"korrektur\":{\"gamma\":1}", ",\"geraet\":\"maus\",\"korrektur\":{}", ",\"geraet\":\"maus\",\"korrektur\":null,\"thema\":\"x\"",
+                          ",\"geraet\":\"maus\",\"farbe\":null,\"thema\":\"\"", ",\"geraet\":\"maus\",\"farbe\":null,\"thema\":\"a\\nb\"",
                           ",\"geraet\":\"maus\",\"farbe\":null,\"alle\":true", ",\"geraet\":\"maus\",\"alle\":true,\"bei\":\"#010101\"",
                           ",\"geraet\":\"maus\",\"farbe\":\"#111111\",\"bei\":\"#000000\""}) {
         const json w = Tu(s, std::string("\"befehl\":\"abstimmen\"") + u); if (!Fehler(w, "ungueltig")) printf("  nicht abgewiesen: %s\n", u);
